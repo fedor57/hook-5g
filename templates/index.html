@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="hook-5g">
+<meta name="theme-color" content="#111418">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<title>hook-5g</title>
+</head>
+<body>
+<header>
+  <div class="title">hook-5g <span id="hdr-model" class="muted"></span> <span id="hdr-status" class="pill">…</span><a id="lnk-devices" href="/devices" class="hidden">Devices</a></div>
+  <nav id="modems"></nav>
+  <nav id="tabs">
+    <button data-tab="now" class="on">Now</button>
+    <button data-tab="charts">Charts</button>
+    <button data-tab="ngbr">Cells</button>
+    <button data-tab="strategy">Strategy</button>
+    <button data-tab="stability">Stability</button>
+    <button data-tab="events">Events</button>
+    <button data-tab="actions">Actions</button>
+    <button data-tab="survey">Survey</button>
+  </nav>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main>
+  <section id="tab-overview" class="tab">
+    <div class="ov-grid" id="ov-cards"></div>
+    <p class="muted">Tap a modem for its details. Ping and loss are measured through each modem's own path; "Path" shows the router hop the probes actually left through.</p>
+  </section>
+
+  <section id="tab-now" class="tab on">
+    <div class="grid" id="now-cards"></div>
+    <h3>Carrier aggregation</h3>
+    <table id="ca-table"><thead><tr><th>Role</th><th>Band</th><th>EARFCN</th><th>PCI</th><th>BW</th></tr></thead><tbody></tbody></table>
+    <h3>Config</h3>
+    <div id="now-config" class="kv"></div>
+  </section>
+
+  <section id="tab-charts" class="tab">
+    <div class="seg" id="range">
+      <button data-h="1" class="on">1 h</button><button data-h="6">6 h</button><button data-h="24">24 h</button>
+    </div>
+    <div class="legend">Dashed lines: <span class="mk pcc">PCC change</span> <span class="mk write">write</span> <span class="mk disc">disconnect</span></div>
+    <div id="charts"></div>
+  </section>
+
+  <section id="tab-ngbr" class="tab">
+    <p class="muted" id="ngbr-lock"></p>
+    <table id="ngbr-table"><thead><tr><th>EARFCN</th><th>Band</th><th>PCI</th><th>RSRP</th><th>RSRQ</th><th>RSSI</th><th></th><th></th></tr></thead><tbody></tbody></table>
+    <h3>Best cells seen</h3>
+    <p class="muted">Every cell seen as PCC, SCC or neighbour since tracking began. Highlighted: PCC SINR ≥ +8 dB or neighbour RSRP ≥ −80 dBm.
+      Medians are over the last 240 readings. SINR is only known while the cell was PCC.</p>
+    <div class="scroll"><table id="cells-table"><thead><tr><th>Cell</th><th>Band</th><th>Seen as</th><th>RSRP best / med</th><th>RSRQ best / med</th>
+      <th>SINR best / med</th><th>Last seen</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="tab-strategy" class="tab">
+    <div class="card">
+      <h3>Strategy <span id="sg-phase" class="pill"></span></h3>
+      <div id="sg-status" class="kv"></div>
+      <div class="btns">
+        <button data-hold="1">Hold 1 h</button><button data-hold="4">Hold 4 h</button><button data-hold="tomorrow">Hold until tomorrow</button>
+        <button data-force="LTE_SAFE">Force LTE_SAFE</button><button data-force="AUTO">Force AUTO</button>
+        <button id="sg-resume">Resume strategy</button>
+      </div>
+      <p class="muted">Hold: the strategy only observes. Force writes the network mode now (the link drops briefly) and continues from that state.
+        Rules and thresholds are in <code id="sg-file">config/strategy.&lt;modem&gt;.json</code> (re-read on change); <code>phase</code> is
+        <code>dry_run</code> (log only), <code>demote</code> (demotions real) or <code>full</code>.</p>
+    </div>
+    <h3>Live signals</h3>
+    <div id="sg-signals" class="kv"></div>
+    <h3>Recent decisions</h3>
+    <div class="scroll"><table id="sg-events"><thead><tr><th>Time</th><th>Decision</th><th>Why</th></tr></thead><tbody></tbody></table></div>
+    <h3>Replay a logged day</h3>
+    <div class="btns">
+      <select id="rp-day"></select>
+      <select id="rp-mode"><option value="0">simulate (strategy in control)</option><option value="1">detect (follow the real mode)</option></select>
+      <button id="rp-run">Replay</button>
+    </div>
+    <div id="rp-out"></div>
+  </section>
+
+  <section id="tab-stability" class="tab">
+    <h3>Working hours, per day</h3>
+    <div id="st-daily"></div>
+    <h3>By hour of day, last 7 days</h3>
+    <p class="muted" id="st-note"></p>
+    <div class="scroll"><table id="st-table"><thead><tr><th>Hour</th><th>Ping p50</th><th>p95</th><th>Loss %</th><th>SINR &lt; −5</th>
+      <th>PCC chg/day</th><th>5G detach/day</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="tab-events" class="tab">
+    <table id="events-table"><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="tab-actions" class="tab">
+    <p class="warn">Every write interrupts the link for 30–90 s. Writes are limited to one per 10 minutes unless forced.</p>
+    <div id="act-status" class="muted"></div>
+    <div class="card">
+      <h3>Modem web interface</h3>
+      <p class="muted">Opens the modem's own interface through the daemon, already logged in with the daemon's session.
+        Only one login exists on the modem, so logging in to the modem directly would kick the daemon out, and the daemon would kick you out.
+        Changes made there skip this page's confirmations and are only noted in Events.</p>
+      <div class="btns"><a id="modem-open-link" href="/index.html" target="_blank" rel="noopener"><button id="modem-open">Open modem UI</button></a></div>
+      <p class="muted">Or pause the daemon (it logs out and stops polling) and use <span id="modem-url"></span> directly:</p>
+      <div class="btns" id="pause-btns">
+        <button data-pause="15">Pause 15 min</button><button data-pause="30">30 min</button><button data-pause="60">60 min</button>
+        <button id="resume" class="hidden">Resume now</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Network mode</h3>
+      <div id="act-modes" class="btns"></div>
+    </div>
+    <div class="card">
+      <h3>LTE bands</h3>
+      <div class="btns">
+        <button data-preset="all">All bands</button>
+        <button data-preset="no_b3">All except B3</button>
+      </div>
+      <div id="band-boxes" class="boxes"></div>
+      <button id="band-custom">Apply selected bands</button>
+    </div>
+    <div class="card">
+      <h3>Cell lock</h3>
+      <p class="muted">Pick a cell in the <a href="#" data-goto="ngbr">Cells</a> tab. The lock applies after a reboot.</p>
+      <button id="lock-clear">Clear cell lock + reboot</button>
+    </div>
+    <div class="card" id="trial-card">
+      <h3>Cell trial</h3>
+      <p class="muted">Measures the current setup, locks to a candidate cell (lock + reboot), checks the cell actually became PCC,
+        measures again and lets you keep or revert. Two outages of about 1–2 min each. Reverts on its own (unlock + reboot)
+        if the cell is not PCC within 3 min, if loss exceeds 10 % or service is lost for 60 s, or after 10 min without a decision.
+        Pick a candidate with the Trial buttons in the <a href="#" data-goto="ngbr">Cells</a> tab.</p>
+      <div class="btns">
+        <label>EARFCN <input id="tr-earfcn" size="6" inputmode="numeric"></label>
+        <label>PCI <input id="tr-pci" size="4" inputmode="numeric"></label>
+      </div>
+      <div class="btns">
+        <label>Minutes each <input id="tr-min" size="3" inputmode="decimal"></label>
+        <label>Download MB <input id="tr-dl" size="3" inputmode="decimal"></label>
+        <label>Upload MB <input id="tr-ul" size="3" inputmode="decimal"></label>
+      </div>
+      <button id="tr-start">Start trial</button>
+      <div id="trial"></div>
+    </div>
+    <div class="card">
+      <h3>Reboot</h3>
+      <button id="reboot" class="danger">Reboot modem</button>
+    </div>
+    <div class="card">
+      <h3>Options for the next write</h3>
+      <label><input type="checkbox" id="opt-force"> Force (ignore the 10-minute limit)</label>
+      <label>Auto-revert after <select id="opt-revert">
+        <option value="0">off</option><option value="5">5 min</option><option value="10">10 min</option>
+        <option value="20">20 min</option><option value="30">30 min</option></select>
+        if SINR drops by more than 1 dB or loss rises by more than 2 pp</label>
+    </div>
+  </section>
+
+  <section id="tab-survey" class="tab">
+    <div class="card">
+      <label>Position / angle <input id="sv-label" placeholder="e.g. 120°" size="12"></label>
+      <label>Samples <select id="sv-n"><option>5</option><option selected>6</option><option>8</option><option>10</option></select> (×5 s)</label>
+      <button id="sv-mark">Mark position</button>
+      <span id="sv-status" class="muted"></span>
+    </div>
+    <table id="sv-table"><thead><tr><th>Time</th><th>Pos</th><th>Mode</th><th>PCC</th><th>B</th><th>RSRP</th><th>RSRQ</th><th>SINR (min…max)</th><th>5G</th><th>5G SINR</th><th>Ping</th><th>Loss</th></tr></thead><tbody></tbody></table>
+  </section>
+</main>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <h3 id="cf-title"></h3>
+    <p id="cf-body"></p>
+    <p class="warn" id="cf-warn"></p>
+    <div class="btns"><button value="cancel">Cancel</button><button value="ok" class="danger">Apply</button></div>
+  </form>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

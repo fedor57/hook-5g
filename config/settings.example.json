@@ -1,0 +1,54 @@
+{
+  "server": {
+    "bind_ip": "127.0.0.1",
+    "port": 8089,
+    "local_port": 8089,
+    "run_as_user": "",
+    "hostnames": [
+      "hook.example.net"
+    ]
+  },
+  "work_hours": "Mon-Fri 09:00-19:00",
+  "speed_test": {
+    "dl_url": "https://speed.cloudflare.com/__down?bytes=%d",
+    "ul_url": "https://speed.cloudflare.com/__up"
+  },
+  "modems": [
+    {
+      "id": "m1",
+      "name": "Modem 1",
+      "side": "south",
+      "azimuth": 180,
+      "driver": "zte_mc889",
+      "base_url": "http://192.168.254.1",
+      "username": "admin",
+      "password_env": "MODEM_M1_PASSWORD",
+      "ping": {
+        "targets": [
+          "1.1.1.1",
+          "8.8.8.8"
+        ],
+        "source_ip": "",
+        "expect_hop": "192.168.254.1"
+      }
+    },
+    {
+      "id": "m2",
+      "name": "Modem 2",
+      "side": "north",
+      "azimuth": 0,
+      "driver": "zte_mc889",
+      "base_url": "http://192.168.253.1",
+      "username": "admin",
+      "password_env": "MODEM_M2_PASSWORD",
+      "ping": {
+        "targets": [
+          "1.0.0.1",
+          "8.8.4.4"
+        ],
+        "source_ip": "192.168.1.19",
+        "expect_hop": "192.168.253.1"
+      }
+    }
+  ]
+}

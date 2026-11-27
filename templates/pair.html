@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111418">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<title>hook-5g — pair device</title>
+</head>
+<body>
+<main class="narrow">
+  <h2>Pair this device</h2>
+  <p class="muted">On the Mac, open <b>http://127.0.0.1:8089/devices</b> and press “New pairing code”. Enter the 6-digit code here.</p>
+  <form id="f" class="card">
+    <label>Code<br><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required class="big"></label>
+    <label>Device name<br><input id="name" maxlength="40"></label>
+    <button type="submit">Pair</button>
+    <p id="msg" class="bad"></p>
+  </form>
+</main>
+<script src="/static/pair.js"></script>
+</body>
+</html>

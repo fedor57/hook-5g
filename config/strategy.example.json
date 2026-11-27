@@ -1,0 +1,40 @@
+{
+  "phase": "dry_run",
+  "good_anchors": [],
+  "good_nr": [],
+  "bad_nr": [],
+  "flaps_60s": 3,
+  "bad_nr_s": 10,
+  "bad_anchor_s": 30,
+  "bad_anchor_loss_30s": 10,
+  "nsa_loss_30s": 20,
+  "busy_ul_mbps": 1.0,
+  "busy_s": 60,
+  "protected": [
+    "Mon-Fri 09:00-19:00",
+    "Mon-Sun 18:00-23:00"
+  ],
+  "allow_promote_in_protected": false,
+  "promote_anchor_s": 900,
+  "promote_loss_5m": 1.0,
+  "promote_p95_ms": 150,
+  "backoff_h": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    24
+  ],
+  "backoff_reset_h": 24,
+  "probation_s": 600,
+  "recovery_no_service_s": 120,
+  "recovery_loss_5m": 50,
+  "reboots_per_hour": 1,
+  "reboots_per_day": 3,
+  "mode_gap_s": 600,
+  "mode_gap_failure_s": 120,
+  "max_actions_day": 8,
+  "settle_s": 120,
+  "notify_ntfy_url": ""
+}

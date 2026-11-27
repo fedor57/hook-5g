@@ -1,0 +1,16 @@
+# secrets
+.env
+.env.*
+!.env.example
+# site config (copy the *.example.json files)
+config/settings.json
+config/strategy.*.json
+!config/strategy.example.json
+# runtime
+data/
+logs/
+__pycache__/
+*.pyc
+# personal notes, surveys, old files
+notes/
+launchd/*.plist
