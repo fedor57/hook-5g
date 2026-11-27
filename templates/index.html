@@ -34,8 +34,14 @@
 
 <main>
   <section id="tab-overview" class="tab">
+    <div class="card ov-quiet">
+      <div class="btns">Meeting: <button data-quiet="30">30 min</button><button data-quiet="60">1 h</button><button data-quiet="120">2 h</button>
+        <button id="ov-quiet-end" class="hidden">End now</button></div>
+      <div class="muted">Blocks switching back to 5G for the meeting plus 15 min, on all modems. Switching down to 4G still happens if 5G fails.
+        <span id="ov-quiet-status"></span></div>
+    </div>
     <div class="ov-grid" id="ov-cards"></div>
-    <p class="muted">Tap a modem for its details. Ping and loss are measured through each modem's own path; "Path" shows the router hop the probes actually left through.</p>
+    <p class="muted">Ping and loss are measured through each modem's own path; "via" under Loss is the router hop the probes actually left through.</p>
   </section>
 
   <section id="tab-now" class="tab on">

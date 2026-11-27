@@ -29,12 +29,12 @@ for live diagnostics and safe, reversible actions.
 A modem entry:
 
 ```json
-{"id": "m1", "name": "Modem 1", "side": "south", "azimuth": 180, "driver": "zte_mc889",
+{"id": "m1", "name": "ZTE-S", "side": "south", "azimuth": 180, "driver": "zte_mc889",
  "base_url": "http://192.168.254.1", "username": "admin", "password_env": "MODEM_M1_PASSWORD",
  "ping": {"targets": ["1.1.1.1", "8.8.8.8"], "source_ip": "", "expect_hop": "192.168.254.1"}}
 ```
 
-- `id`: `a-z0-9_`, used in URLs and under `data/<id>/`.
+- `id`: `a-z0-9_`, used in URLs and under `data/<id>/`. `name`: a short nickname shown on tabs and titles.
 - `ping.source_ip`: a local address that the router policy-routes out through this modem; ping,
   path check and speed tests are bound to it. Empty = the default route (fine with a single modem).
 - `ping.expect_hop`: the modem's LAN address. Every 5 min a TTL-2 ping reveals which modem the probes

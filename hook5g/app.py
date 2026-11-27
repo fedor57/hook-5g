@@ -44,6 +44,8 @@ class App:
 
 def migrate_legacy_data(first_id):
     """Move a single-modem data/ layout into data/<first modem>/. Runs before any writer starts."""
+    if not glob.glob(os.path.join(DATA, "????-??-??.csv")):
+        return      # already migrated (data/events.jsonl is now the daemon-wide log)
     moved = 0
     dst = os.path.join(DATA, first_id)
     for pat in LEGACY_DATA:

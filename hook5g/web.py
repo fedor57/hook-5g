@@ -158,6 +158,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # --- routing ---
     def do_GET(self):
         self._t0 = time.time()
+        self._raw = None   # one handler serves many keep-alive requests: never reuse a body
         u = urlparse(self.path)
         q = parse_qs(u.query)
         authed = self._auth()
@@ -194,6 +195,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         self._t0 = time.time()
+        self._raw = None
         self._body()   # always consume the body: leftovers would corrupt the next keep-alive request
         u = urlparse(self.path)
         authed = self._auth()
@@ -290,6 +292,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _api_post(self, path, body):
         app = self.app
+        if path == "/api/quiet":
+            # meeting button: applies to every modem
+            minutes = max(0, min(8 * 60, int(body.get("minutes") or 0)))
+            for m in app.modems.values():
+                m.strategy.quiet(minutes, self._who())
+            return self._send(200, {"ok": True})
         if path.startswith("/api/devices/"):
             if not self._is_local():
                 return self._send(403, {"error": "Mac only"})

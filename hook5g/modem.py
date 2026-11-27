@@ -449,15 +449,17 @@ class Modem:
     def api_overview(self):
         n = self.api_now()
         r, st = n["row"], self.strategy.status()
-        keep = ("mode", "network_type", "ppp_status", "earfcn", "pci", "band", "rsrp", "rsrq", "sinr",
-                "nr_arfcn", "nr_pci", "nr_rsrp", "nr_sinr", "rx_bps", "tx_bps")
+        keep = ("mode", "network_type", "ppp_status", "earfcn", "pci", "band", "bw", "cell_id", "rsrp", "rsrq",
+                "sinr", "nr_arfcn", "nr_pci", "nr_rsrp", "nr_sinr", "rx_bps", "tx_bps", "link_s")
         return {"id": self.id, "name": self.name, "side": self.cfg["side"], "azimuth": self.cfg["azimuth"],
                 "model": self.drv.model, "row": {k: r.get(k, "") for k in keep},
                 "mode_label": self.drv.NET_MODES.get(r.get("mode"), r.get("mode", "")),
                 "ping": {k: n["ping"].get(k) for k in ("avg", "max", "loss")}, "info": n["info"],
                 "busy": n["action"].get("busy"), "trial": bool(n["trial"] and not n["trial"].get("outcome")),
-                "strategy": {"phase": st["phase"], "state": st["state"], "frozen": st["frozen"],
-                             "last": st["last"], "config_error": st["config_error"]}}
+                "strategy": {k: st[k] for k in ("phase", "state", "frozen", "last", "config_error", "hold_until",
+                                                "hold_reason", "probation_left", "next_promote", "protected_now", "quiet_until",
+                                                "actions_today", "max_actions")},
+                "promote_blockers": st["signals"].get("promote_blockers") or []}
 
     def api_history(self, hours):
         since = time.time() - hours * 3600
@@ -1029,6 +1031,17 @@ class StrategyRunner:
             self._save()
         self.m.event("strategy_hold", until=datetime.fromtimestamp(end).isoformat(timespec="minutes"), label=label)
 
+    def quiet(self, minutes, by):
+        """Meeting: no return to 4G+5G for `minutes` (0 = end the block now)."""
+        until = time.time() + minutes * 60 if minutes else 0
+        with self.lock:
+            self.eng.quiet(until)
+            self._save()
+        if until:
+            self.m.event("strategy_quiet", until=datetime.fromtimestamp(until).isoformat(timespec="minutes"), by=by)
+        else:
+            self.m.event("strategy_quiet_end", by=by)
+
     def resume(self):
         with self.m.lock:
             mode = self.m.sample.get("mode")
@@ -1059,7 +1072,8 @@ class StrategyRunner:
         c = self.cfg
         return {"phase": c["phase"], "config_error": self.cfg_error, "config_file": os.path.basename(self.path),
                 "state": s["state"], "hold_until": s["hold_until"] or None, "hold_reason": s["hold_reason"],
-                "frozen": s["frozen"], "probation_left": max(0, int(s["probation_until"] - t)), "last": s["last"],
+                "frozen": s["frozen"], "quiet_until": s.get("quiet_until") if s.get("quiet_until", 0) > t else None,
+                "probation_left": max(0, int(s["probation_until"] - t)), "last": s["last"],
                 "next_promote": nxt if nxt > t else None, "backoff_h": self.eng.backoff_s(t) / 3600,
                 "actions_today": acts, "max_actions": c["max_actions_day"], "reboots_today": reboots,
                 "protected_now": prot, "signals": sig,

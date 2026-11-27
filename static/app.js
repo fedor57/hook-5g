@@ -196,6 +196,7 @@ async function renderStrategy() {
   $("#sg-status").innerHTML = [
     ["State", st + (s.probation_left ? ` · probation ${Math.ceil(s.probation_left / 60)} min` : "") + (s.frozen ? ` · <span class="bad">frozen: ${esc(s.frozen)}</span>` : "")],
     ["Last decision", s.last ? `${hm(s.last.t)} ${esc(s.last.kind)} — ${esc(s.last.reason)}` : "none yet"],
+    ["Meeting", s.quiet_until ? `no return to 5G until ${hm(s.quiet_until)}` : "—"],
     ["Next promotion", s.state === "LTE_SAFE" ? (s.signals.promote_blockers && s.signals.promote_blockers.length ? "blocked: " + esc(s.signals.promote_blockers.join(", ")) : "possible now") + (s.next_promote ? ` · backoff until ${hm(s.next_promote)}` : "") : "—"],
     ["Backoff", `${s.backoff_h} h`],
     ["Actions today", `${s.actions_today} / ${s.max_actions} (reboots ${s.reboots_today})`],
@@ -378,6 +379,19 @@ $("#sv-mark").onclick = async () => {
 };
 
 // --- overview ---
+const SG_CLASS = {AUTO: "good", LTE_SAFE: "ok", HOLD: "ok"};
+function strategyCard(m) {
+  const s = m.strategy;
+  let sub = s.phase.replace("_", " ");
+  if (s.frozen) sub += ` · <span class="bad">frozen</span>`;
+  else if (s.quiet_until && s.state !== "HOLD") sub += ` · meeting, no 5G switch until ${hm(s.quiet_until)}`;
+  else if (s.state === "HOLD") sub += ` · until ${hm(s.hold_until)}`;
+  else if (s.probation_left) sub += ` · probation ${Math.ceil(s.probation_left / 60)} min`;
+  else if (s.state === "LTE_SAFE") sub += s.next_promote ? ` · 5G retry after ${hm(s.next_promote)}` :
+    m.promote_blockers.length ? " · waiting: " + esc(m.promote_blockers[0]) : " · 5G retry possible";
+  if (s.config_error) sub += ` · <span class="bad">config error</span>`;
+  return `<div class="c"><div class="l">Strategy</div><div class="v ${s.frozen ? "bad" : SG_CLASS[s.state] || ""}">${esc(s.state || "—")}</div><div class="s">${sub}</div></div>`;
+}
 function renderOverview(o) {
   const st = $("#hdr-status");
   const bad = o.modems.filter(m => !m.info.modem_ok || m.row.ppp_status !== "ppp_connected").length;
@@ -385,6 +399,9 @@ function renderOverview(o) {
   st.textContent = bad ? `${bad} of ${o.modems.length} down` : `${o.modems.length} up`;
   $("#lnk-devices").classList.add("hidden");
   $("#banner").className = "banner hidden";
+  const quiet = Math.max(0, ...o.modems.map(m => m.strategy.quiet_until || 0));
+  $("#ov-quiet-status").textContent = quiet ? `No switch back to 5G until ${hm(quiet)}.` : "";
+  $("#ov-quiet-end").classList.toggle("hidden", !quiet);
   $("#ov-cards").innerHTML = o.modems.map(m => {
     const r = m.row, p = m.ping || {}, i = m.info, s = m.strategy;
     let state = "good", label = (r.network_type || "") + " · " + (m.mode_label || "");
@@ -392,26 +409,29 @@ function renderOverview(o) {
     else if (!i.modem_ok) { state = "bad"; label = "unreachable"; }
     else if (!i.login_ok) { state = "bad"; label = "not logged in"; }
     else if (r.ppp_status !== "ppp_connected") { state = "bad"; label = r.ppp_status || "disconnected"; }
-    const g = (k, v) => num(v) === null ? "" : grade[k](num(v));
     const path = i.path || {};
-    const pathTxt = path.ok === false ? `<span class="bad">via ${esc(path.hop)} (expected ${esc(path.expect)})</span>` :
-      path.ok ? `via ${esc(path.hop)}` : "not checked yet";
-    const where = [m.side, m.azimuth != null ? m.azimuth + "°" : ""].filter(Boolean).join(" · ");
-    return `<div class="card ov" data-modem="${esc(m.id)}">
-      <h3>${esc(m.name)} <span class="pill ${state}">${esc(label)}</span>${m.busy ? ' <span class="pill ok">action</span>' : ""}${m.trial ? ' <span class="pill ok">trial</span>' : ""}</h3>
-      <div class="muted">${esc(m.model)}${where ? " · " + esc(where) : ""}</div>
-      <div class="kv">
-        <span>Strategy</span><span>${esc(s.state)} · ${esc(s.phase)}${s.frozen ? " · frozen" : ""}${s.config_error ? ' · <span class="bad">config error</span>' : ""}</span>
-        <span>PCC</span><span>${r.earfcn ? `${esc(r.earfcn)}:${esc(r.pci)} · B${esc(r.band)}` : "—"}</span>
-        <span>SINR / RSRQ</span><span><b class="${g("sinr", r.sinr)}">${esc(r.sinr) || "—"}</b> dB / <b class="${g("rsrq", r.rsrq)}">${esc(r.rsrq) || "—"}</b> dB</span>
-        <span>5G</span><span>${r.nr_rsrp ? `${esc(r.nr_arfcn)} / PCI ${esc(r.nr_pci)} · SINR <b class="${g("sinr", r.nr_sinr)}">${esc(r.nr_sinr) || "—"}</b>` : "not attached"}</span>
-        <span>Ping</span><span><b class="${g("ping", p.avg)}">${p.avg ?? "—"}</b> ms${p.max != null ? ` (max ${p.max})` : ""}</span>
-        <span>Loss</span><span><b class="${g("loss", p.loss)}">${p.loss ?? "—"}</b> %</span>
-        <span>Path</span><span>${pathTxt}</span>
-        <span>Traffic</span><span>↓ ${mbps(r.rx_bps)} ↑ ${mbps(r.tx_bps)} Mbps</span>
-      </div></div>`;
+    const where = [m.model, m.side, m.azimuth != null ? m.azimuth + "°" : ""].filter(Boolean).join(" · ");
+    const nr = r.nr_rsrp ? `${esc(r.nr_arfcn)} / PCI ${esc(r.nr_pci)}` : "not attached";
+    const last = s.last ? `Last decision ${hm(s.last.t)}: ${esc(s.last.kind)} — ${esc(s.last.reason)}` : "No strategy decisions yet";
+    return `<div class="ov-m">
+      <div class="ov-h"><h2>${esc(m.name)}</h2><span class="pill ${state}">${esc(label)}</span>
+        ${m.busy ? '<span class="pill ok">action</span>' : ""}${m.trial ? '<span class="pill ok">trial</span>' : ""}
+        <a class="ov-link" href="#${esc(m.id)}/now">Details →</a></div>
+      <div class="muted ov-sub">${esc(where)}${path.ok === false ? ` · <span class="bad">probes left via ${esc(path.hop)}, expected ${esc(path.expect)}</span>` : ""}</div>
+      <div class="grid">
+        ${strategyCard(m)}
+        ${card("PCC", r.earfcn ? `${r.earfcn}:${r.pci}` : "", "", null, r.earfcn ? `B${esc(r.band)} · ${esc(r.bw)} MHz` : "")}
+        ${card("SINR", r.sinr, " dB", "sinr")}
+        ${card("RSRQ", r.rsrq, " dB", "rsrq")}
+        ${card("RSRP", r.rsrp, " dBm", "rsrp")}
+        ${card("Ping", p.avg, " ms", "ping", p.max != null ? `max ${p.max} ms` : "")}
+        ${card("Loss", p.loss, " %", "loss", path.ok ? `via ${esc(path.hop)}` : "")}
+        ${card("5G SINR", r.nr_sinr, " dB", "sinr", nr)}
+        ${card("Link up", r.link_s ? dur(r.link_s) : "", "", null, `↓ ${mbps(r.rx_bps)} ↑ ${mbps(r.tx_bps)} Mbps`)}
+      </div>
+      <div class="muted ov-sub">${last}</div>
+    </div>`;
   }).join("");
-  document.querySelectorAll("[data-modem]").forEach(c => c.onclick = () => selectModem(c.dataset.modem));
 }
 
 // --- shell ---
@@ -436,8 +456,18 @@ function show(tab) {
   refresh.n = 0;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "tab-" + (MID === null ? "overview" : tab)));
-  location.hash = MID === null ? "overview" : MID + "/" + tab;
+  const h = "#" + (MID === null ? "overview" : MID + "/" + tab);
+  if (location.hash !== h) location.hash = h;   // a new history entry, so Back/Forward work
+  const name = MID !== null && (GMETA.modems.find(m => m.id === MID) || {}).name;
+  document.title = name ? `${name} · hook-5g` : "hook-5g";
   refresh();
+}
+// #overview, #m1/charts, or an old single-modem hash like #charts (first modem)
+function parseHash() {
+  const [a, b] = (location.hash || "#overview").slice(1).split("/");
+  if (b) return [GMETA.modems.some(m => m.id === a) ? a : null, b];
+  if (!a || a === "overview") return [null, TAB];
+  return [GMETA.modems[0].id, a];
 }
 async function selectModem(id, tab) {
   MID = GMETA.modems.some(m => m.id === id) ? id : null;
@@ -452,6 +482,10 @@ async function selectModem(id, tab) {
   show(tab || TAB);
 }
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.tab));
+// meeting: block switches back to 5G for the meeting plus 15 min, so none lands in its last minutes
+document.querySelectorAll("[data-quiet]").forEach(b => b.onclick = () =>
+  api("/api/quiet", {minutes: Number(b.dataset.quiet) + 15}).then(refresh).catch(e => alert(e.message)));
+$("#ov-quiet-end").onclick = () => api("/api/quiet", {minutes: 0}).then(refresh).catch(e => alert(e.message));
 document.querySelectorAll("[data-goto]").forEach(a => a.onclick = e => { e.preventDefault(); show(a.dataset.goto); });
 document.querySelectorAll("#range button").forEach(b => b.onclick = () => {
   HOURS = Number(b.dataset.h);
@@ -463,11 +497,14 @@ document.querySelectorAll("#range button").forEach(b => b.onclick = () => {
   $("#modems").innerHTML = `<button data-m="">Overview</button>` +
     GMETA.modems.map(m => `<button data-m="${esc(m.id)}">${esc(m.name)}</button>`).join("");
   document.querySelectorAll("#modems button").forEach(b => b.onclick = () => selectModem(b.dataset.m || null));
-  // #overview, #m1/charts, or an old single-modem hash like #charts (first modem)
-  const [a, b] = (location.hash || "#overview").slice(1).split("/");
-  if (b) await selectModem(a, b);
-  else if (a === "overview" || !a) await selectModem(null, "now");
-  else await selectModem(GMETA.modems[0].id, a);
+  const [m, t] = parseHash();
+  await selectModem(m, t);
+  // Back/Forward and the overview's "Details" links only change the hash
+  window.addEventListener("hashchange", () => {
+    const [m, t] = parseHash();
+    if (m !== MID) selectModem(m, t);
+    else if (m !== null && t !== TAB) show(t);
+  });
   // poll only while visible; iOS freezes hidden tabs anyway, so refresh at once on return
   let timer = setInterval(refresh, 5000);
   const wake = () => { clearInterval(timer); refresh(); timer = setInterval(refresh, 5000); };

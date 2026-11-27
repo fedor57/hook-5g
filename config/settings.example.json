@@ -16,7 +16,7 @@
   "modems": [
     {
       "id": "m1",
-      "name": "Modem 1",
+      "name": "ZTE-S",
       "side": "south",
       "azimuth": 180,
       "driver": "zte_mc889",
@@ -34,7 +34,7 @@
     },
     {
       "id": "m2",
-      "name": "Modem 2",
+      "name": "ZTE-N",
       "side": "north",
       "azimuth": 0,
       "driver": "zte_mc889",

@@ -8,6 +8,7 @@
   "bad_anchor_s": 30,
   "bad_anchor_loss_30s": 10,
   "nsa_loss_30s": 20,
+  "nsa_loss_hold_s": 0,
   "busy_ul_mbps": 1.0,
   "busy_s": 60,
   "protected": [
@@ -27,6 +28,7 @@
     24
   ],
   "backoff_reset_h": 24,
+  "max_promotes_day": 0,
   "probation_s": 600,
   "recovery_no_service_s": 120,
   "recovery_loss_5m": 50,

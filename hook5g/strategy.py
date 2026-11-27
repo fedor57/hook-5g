@@ -25,6 +25,7 @@ DEFAULT_CONFIG = {
     "bad_anchor_s": 30,
     "bad_anchor_loss_30s": 10,
     "nsa_loss_30s": 20,
+    "nsa_loss_hold_s": 0,               # ... and it must last this long (0 = one 30 s window is enough)
     # promote
     "busy_ul_mbps": 1.0,
     "busy_s": 60,
@@ -35,6 +36,7 @@ DEFAULT_CONFIG = {
     "promote_p95_ms": 150,
     "backoff_h": [1, 2, 4, 8, 16, 24],
     "backoff_reset_h": 24,
+    "max_promotes_day": 0,              # after this many returns to 4G+5G in a day, stay on 4G (0 = no limit)
     "probation_s": 600,
     # recovery
     "recovery_no_service_s": 120,
@@ -89,7 +91,8 @@ def load_config(path, example=None):
 def fresh_state():
     return {"state": None, "hold_until": 0, "hold_reason": "", "frozen": "", "frozen_day": "",
             "last_demote": 0, "backoff_i": 0, "probation_until": 0, "last_mode_change": 0,
-            "actions": [], "reboots": [], "pending": None, "last": None}
+            "actions": [], "reboots": [], "promotes": [], "pending": None, "last": None,
+            "quiet_until": 0}
 
 
 class Engine:
@@ -139,6 +142,7 @@ class Engine:
         span = t - self.win[0][0] if self.win else 0
         wb = last(c["busy_s"])
         tx = mean([x["tx"] for x in wb])
+        loss_30s = mean([x["loss"] for x in last(30)])
         self.sig = {
             "mode": r.get("mode", ""), "network_type": r.get("network_type", ""), "anchor": anchor,
             "nr_arfcn": r.get("nr_arfcn", "") or "", "last_nr": self.last_nr,
@@ -146,7 +150,8 @@ class Engine:
             "bad_nr_s": round(self._dur("bad_nr", nsa and self.last_nr in c["bad_nr"], t)),
             "anchor_bad_s": round(self._dur("anchor_bad", bool(anchor) and anchor not in c["good_anchors"], t)),
             "anchor_good_s": round(self._dur("anchor_good", anchor in c["good_anchors"] and connected, t)),
-            "loss_30s": mean([x["loss"] for x in last(30)]),
+            "loss_30s": loss_30s,
+            "nsa_loss_s": round(self._dur("nsa_loss", nsa and (loss_30s or 0) >= c["nsa_loss_30s"], t)),
             "loss_5m": mean([x["loss"] for x in w5m]),
             "p95_5m": pings[min(len(pings) - 1, int(round(0.95 * (len(pings) - 1))))] if pings else None,
             "connected_s": round(self._dur("connected", connected, t)),
@@ -257,8 +262,10 @@ class Engine:
             if not fresh and sig["anchor_bad_s"] >= c["bad_anchor_s"] and (sig["loss_30s"] or 0) >= c["bad_anchor_loss_30s"]:
                 why.append("anchor %s not good for %d s and loss %.0f%%" % (sig["anchor"], sig["anchor_bad_s"],
                                                                               sig["loss_30s"]))
-            if not fresh and (sig["loss_30s"] or 0) >= c["nsa_loss_30s"] and sig["network_type"] in NSA_TYPES:
-                why.append("loss %.0f%% over 30 s in %s" % (sig["loss_30s"], sig["network_type"]))
+            if not fresh and (sig["loss_30s"] or 0) >= c["nsa_loss_30s"] and sig["network_type"] in NSA_TYPES \
+                    and sig["nsa_loss_s"] >= c["nsa_loss_hold_s"]:
+                why.append("loss %.0f%% over 30 s in %s" % (sig["loss_30s"], sig["network_type"]) +
+                           (" for %d s" % sig["nsa_loss_s"] if c["nsa_loss_hold_s"] else ""))
             if why and t - s["last_mode_change"] >= c["mode_gap_failure_s"]:
                 if t < s["probation_until"]:
                     why.append("during probation")
@@ -266,6 +273,10 @@ class Engine:
         elif s["state"] == "LTE_SAFE":
             nxt = self.next_promote(t)
             blockers = []
+            if t < s.get("quiet_until", 0):
+                blockers.append("meeting until %s" % datetime.fromtimestamp(s["quiet_until"]).strftime("%H:%M"))
+            if c["max_promotes_day"] and self._count_today("promotes", t) >= c["max_promotes_day"]:
+                blockers.append("%d returns to 5G today already" % c["max_promotes_day"])
             if sig["busy"]:
                 blockers.append("busy (upload %.1f Mbps)" % sig["ul_mbps"])
             if self.protected(datetime.fromtimestamp(t)) and not c["allow_promote_in_protected"]:
@@ -304,6 +315,7 @@ class Engine:
             if d.get("then_freeze"):
                 s["frozen"], s["frozen_day"] = d["reason"], self._today(t)
         elif k == "promote":
+            s["promotes"] = [x for x in s.get("promotes", []) if t - x < 2 * 86400] + [t]
             s["state"], s["probation_until"], s["last_mode_change"] = "AUTO", t + self.cfg["probation_s"], t
             s["pending"] = {"to": "AUTO", "t": t}
         elif k == "reboot":
@@ -315,6 +327,10 @@ class Engine:
     # --- user controls ---
     def hold(self, until, reason):
         self.s.update(state="HOLD", hold_until=until, hold_reason=reason)
+
+    def quiet(self, until):
+        """No promotion before `until` (a meeting); demotions still happen."""
+        self.s["quiet_until"] = until
 
     def resume(self, observed_mode):
         self.s.update(state=mode_state(observed_mode) or "LTE_SAFE", hold_until=0, hold_reason="", frozen="")
