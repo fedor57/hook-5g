@@ -106,6 +106,8 @@ the band is derived from the PCC EARFCN because `lte_ca_pcell_band` lags behind 
 ## Deployment
 
 - `sudo launchd/install.sh` generates a LaunchDaemon from `launchd/hook-5g.plist.in`. It starts as root only to
-  bind port 80 on `server.bind_ip`, then drops to `server.run_as_user`.
+  bind port 80 on `server.bind_ip`, then drops to `server.run_as_user`. It runs a renamed, ad-hoc signed copy of
+  `python3` (`/usr/local/libexec/hook-5g`), so Login Items and Activity Monitor show `hook-5g` instead of the
+  developer who signed the interpreter; re-run the installer after upgrading Python.
 - A dedicated LAN IP for the web UI with a DNS name pointing at it (`server.hostnames`, informational) gives a
   short URL without a port.
