@@ -4,11 +4,14 @@ A driver talks to one modem model and translates its API into a common vocabular
 strategy, reports and UI never see model-specific field names.
 
 Common vocabulary (taken from the ZTE firmware, which was the first driver):
-- mode (network mode setting):  Only_LTE | 4G_AND_5G | LTE_AND_5G | Only_5G
+- mode (network mode setting):  Only_LTE | 4G_AND_5G | LTE_AND_5G | Only_5G | WL_AND_5G (MC888 factory Auto)
 - network_type:                 LTE | LTE-NSA | ENDC | SA | NO_SERVICE | ...
 - ppp_status:                   ppp_connected means the data connection is up; anything else is down
 - config keys:                  net_select, lte_band_lock (hex mask), lte_pci_lock, lte_earfcn_lock, nr5g_band_lock
 """
+
+# modes in which the modem may use 5G NSA on its own ("Auto" for the strategy and reports)
+AUTO_MODES = ("4G_AND_5G", "LTE_AND_5G", "WL_AND_5G")
 
 
 class DriverError(Exception):
@@ -65,6 +68,12 @@ class Driver:
         raise NotImplementedError
 
     def reboot(self):
+        raise NotImplementedError
+
+    # --- measurements on the modem itself ---
+    def ping(self, host):
+        """Ping `host` from the modem over its own mobile link: {sent, recv, avg, max}, or None when the
+        modem could not run it (a failed API call is no measurement, not packet loss)."""
         raise NotImplementedError
 
     @staticmethod

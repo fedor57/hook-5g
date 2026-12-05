@@ -33,6 +33,15 @@ function dur(s) {
 }
 const mbps = v => v === "" || v == null ? "—" : (Number(v) * 8 / 1e6).toFixed(1);
 
+// Ping and loss are not shown for a modem whose probes leave through another modem's WAN.
+function offPath(i) {
+  const path = (i && i.path) || {};
+  return path.ok === false ? `not measured: probes leave via ${esc(path.hop)}` : "";
+}
+function pingVia(i) {
+  return ((i && i.path) || {}).via === "modem" ? "pinged from the modem" : "";
+}
+
 // --- Now ---
 function renderNow(n) {
   const r = n.row, i = n.info, p = n.ping || {};
@@ -49,8 +58,8 @@ function renderNow(n) {
     card("SINR", r.sinr, " dB", "sinr"),
     card("RSRQ", r.rsrq, " dB", "rsrq"),
     card("RSRP", r.rsrp, " dBm", "rsrp"),
-    card("Ping", p.avg, " ms", "ping", p.max != null ? `max ${p.max} ms` : ""),
-    card("Loss", p.loss, " %", "loss", Object.entries(p.targets || {}).map(([h, t]) => `${h}: ${t.recv}/${t.sent}`).join(" · ")),
+    card("Ping", p.avg, " ms", "ping", offPath(i) || (p.max != null ? `max ${p.max} ms` : "")),
+    card("Loss", p.loss, " %", "loss", offPath(i) || pingVia(i) || Object.entries(p.targets || {}).map(([h, t]) => `${h}: ${t.recv}/${t.sent}`).join(" · ")),
     card("5G SINR", r.nr_sinr, " dB", "sinr", nr),
     card("Link up", r.link_s ? dur(r.link_s) : "", "", null, `↓ ${mbps(r.rx_bps)} ↑ ${mbps(r.tx_bps)} Mbps`),
   ].join("");
@@ -179,6 +188,14 @@ async function renderStability() {
     `<br><span class="muted small">All day: AUTO ${d.auto_pct} % · 4G only ${d.lte_pct} % · strategy actions ${d.actions} (reboots ${d.reboots})</span></p>`).join("")
     || `<p class="muted">no data</p>`;
   $("#st-note").textContent = `Days with data: ${r.days.join(", ")}. Working hours (${META.work_hours}) highlighted. SINR column: share of samples below ${r.sinr_low} dB.`;
+  const stCells = (h, a, b) => `<td class="${grade.ping(h.ping_p50)}">${v(h.ping_p50)}</td><td class="${grade.ping(h.ping_p95)}">${v(h.ping_p95)}</td><td class="${h.loss != null ? grade.loss(h.loss) : ""}">${v(h.loss)}</td>
+     <td class="${h.sinr_low_pct > 5 ? "bad" : h.sinr_low_pct > 1 ? "ok" : "good"}">${v(h.sinr_low_pct)} %</td><td>${v(a)}</td><td>${v(b)}</td>`;
+  $("#st-last24 tbody").innerHTML = (r.last24 || []).map(h => {
+    const day = new Date(h.date + "T12:00").toLocaleDateString([], {weekday: "short"});
+    const label = `${String(h.hour).padStart(2, "0")}:00` + (h.current ? ' <span class="pill good">now</span>' : "");
+    return `<tr class="${h.work ? "work" : ""}"><td><span class="muted">${esc(day)}</span> ${label}</td>` +
+      (h.samples ? stCells(h, h.pcc, h.nr_det) : `<td colspan=6 class=muted>no data</td>`) + `</tr>`;
+  }).join("");
   $("#st-table tbody").innerHTML = r.hours.map(h => `<tr class="${h.work ? "work" : ""}"><td>${String(h.hour).padStart(2, "0")}:00</td>` + (h.samples ?
     `<td class="${grade.ping(h.ping_p50)}">${v(h.ping_p50)}</td><td class="${grade.ping(h.ping_p95)}">${v(h.ping_p95)}</td><td class="${h.loss != null ? grade.loss(h.loss) : ""}">${v(h.loss)}</td>
      <td class="${h.sinr_low_pct > 5 ? "bad" : h.sinr_low_pct > 1 ? "ok" : "good"}">${v(h.sinr_low_pct)} %</td><td>${v(h.pcc_per_day)}</td><td>${v(h.nr_det_per_day)}</td>` :
@@ -363,7 +380,8 @@ function syncBandBoxes(n) {
 // --- survey ---
 async function renderSurvey(n) {
   const s = n && n.survey;
-  $("#sv-status").textContent = s ? `Sampling "${s.label}": ${s.got}/${s.n}` : "";
+  $("#sv-status").textContent = !s ? "" : s.phase === "reselecting" ? `"${s.label}": re-selecting cells, waiting for a steady PCC…`
+    : `Sampling "${s.label}": ${s.got}/${s.n}`;
   $("#sv-mark").disabled = !!s;
   const rows = await mapi("/survey");
   $("#sv-table tbody").innerHTML = rows.slice().reverse().map(r => `<tr><td>${esc(r.ts.slice(11, 16))}</td><td>${esc(r.label)}</td><td>${esc(NETMODE(r.mode))}</td>
@@ -373,7 +391,7 @@ async function renderSurvey(n) {
     || `<tr><td colspan=12 class=muted>no survey points today</td></tr>`;
 }
 $("#sv-mark").onclick = async () => {
-  try { await mapi("/survey/mark", {label: $("#sv-label").value, samples: Number($("#sv-n").value)}); }
+  try { await mapi("/survey/mark", {label: $("#sv-label").value, samples: Number($("#sv-n").value), reselect: $("#sv-reselect").checked}); }
   catch (e) { $("#sv-status").textContent = e.message; }
   refresh();
 };
@@ -424,8 +442,8 @@ function renderOverview(o) {
         ${card("SINR", r.sinr, " dB", "sinr")}
         ${card("RSRQ", r.rsrq, " dB", "rsrq")}
         ${card("RSRP", r.rsrp, " dBm", "rsrp")}
-        ${card("Ping", p.avg, " ms", "ping", p.max != null ? `max ${p.max} ms` : "")}
-        ${card("Loss", p.loss, " %", "loss", path.ok ? `via ${esc(path.hop)}` : "")}
+        ${card("Ping", p.avg, " ms", "ping", offPath(i) || (p.max != null ? `max ${p.max} ms` : ""))}
+        ${card("Loss", p.loss, " %", "loss", offPath(i) || pingVia(i) || (path.ok ? `via ${esc(path.hop)}` : ""))}
         ${card("5G SINR", r.nr_sinr, " dB", "sinr", nr)}
         ${card("Link up", r.link_s ? dur(r.link_s) : "", "", null, `↓ ${mbps(r.rx_bps)} ↑ ${mbps(r.tx_bps)} Mbps`)}
       </div>

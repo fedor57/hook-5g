@@ -57,7 +57,7 @@ class Modem:
         self.dir = os.path.join(DATA, self.id)
         os.makedirs(self.dir, exist_ok=True)
         self.event = EventLog(os.path.join(self.dir, "events.jsonl"), self.id)
-        self.drv = make_driver(cfg["driver"], cfg["base_url"], cfg["username"], password)
+        self.drv = make_driver(cfg["model"], cfg["base_url"], cfg["username"], password)
         self.has_password = bool(password)
         # state
         self.lock = threading.RLock()
@@ -205,7 +205,8 @@ class Modem:
     def record(self, s, status=None):
         t = time.time()
         with self.lock:
-            p = self.ping if t - self.ping_ts < PING_S * 1.6 else {}
+            # pings that leave through another modem say nothing about this one
+            p = self.ping if t - self.ping_ts < PING_S * 1.6 and self.path["ok"] is not False else {}
         s = s or {}
         row = {k: s.get(k, "") for k in CSV_COLS}
         row["ts"] = now_iso()
@@ -293,22 +294,36 @@ class Modem:
         pc = self.cfg["ping"]
         targets = [h.strip() for h in pc["targets"]]
         last_path = 0
+        on_modem = pc["via"] == "modem"
+        if on_modem:
+            with self.lock:     # the modem pings over its own link: the LAN route does not matter
+                self.path = {"ok": None, "hop": None, "expect": "", "via": "modem", "ts": time.time()}
         while True:
             t0 = time.time()
-            if t0 - last_path >= PATH_CHECK_S:
+            if not on_modem and t0 - last_path >= PATH_CHECK_S:
                 last_path = t0
                 try:
                     self.check_path()
                 except Exception:
                     log.error("[%s] path check failed\n%s", self.id, traceback.format_exc())
-            res = [None] * len(targets)
-            def run(i, h):
-                res[i] = ping(h, pc["source_ip"])
-            ths = [threading.Thread(target=run, args=(i, h)) for i, h in enumerate(targets)]
-            for th in ths:
-                th.start()
-            for th in ths:
-                th.join()
+            if on_modem:
+                # one at a time: the modem keeps a single ping log; skipped while paused or busy writing
+                res = [] if self.is_paused() or self.action.get("busy") else [self.drv.ping(h) for h in targets]
+                done = [(h, x) for h, x in zip(targets, res) if x]
+                if not done:
+                    time.sleep(max(1, PING_S - (time.time() - t0)))
+                    continue
+                targets_now, res = [h for h, _ in done], [x for _, x in done]
+            else:
+                targets_now = targets
+                res = [None] * len(targets)
+                def run(i, h):
+                    res[i] = ping(h, pc["source_ip"])
+                ths = [threading.Thread(target=run, args=(i, h)) for i, h in enumerate(targets)]
+                for th in ths:
+                    th.start()
+                for th in ths:
+                    th.join()
             sent = sum(x["sent"] for x in res)
             recv = sum(x["recv"] for x in res)
             avgs = [x["avg"] for x in res if x["avg"] is not None]
@@ -316,10 +331,13 @@ class Modem:
             p = {"avg": round(sum(avgs) / len(avgs), 1) if avgs else None,
                  "max": round(max(maxs), 1) if maxs else None,
                  "loss": round(100.0 * (sent - recv) / sent, 1) if sent else 100.0,
-                 "targets": dict(zip(targets, res))}
+                 "targets": dict(zip(targets_now, res))}
             with self.lock:
                 self.ping, self.ping_ts = p, time.time()
-            if p["loss"] >= LOSS_EVENT_PCT and not self.high_loss:
+                wrong_path = self.path["ok"] is False
+            if wrong_path:
+                pass
+            elif p["loss"] >= LOSS_EVENT_PCT and not self.high_loss:
                 self.high_loss = True
                 self.event("high_loss", loss=p["loss"], ping_avg=p["avg"])
             elif p["loss"] < 5 and self.high_loss:
@@ -364,15 +382,61 @@ class Modem:
     # --- survey ---
     SURVEY_NUM = ["rsrp", "rsrq", "sinr", "nr_rsrp", "nr_sinr", "ping_avg", "loss"]
 
-    def survey_start(self, label, n):
+    def survey_start(self, label, n, reselect=False):
+        """Sample n polls for a survey point. reselect: first make the modem pick its cells afresh
+        (connected, it keeps the cell from the previous position), then sample once the PCC is steady."""
         with self.lock:
             if self.survey:
                 raise ValueError("survey sample already in progress")
-            self.survey = {"label": label, "n": n, "rows": [], "started": now_iso()}
+            if reselect and self.action.get("busy"):
+                raise ValueError("another action is in progress")
+            self.survey = {"label": label + (" (re-selected)" if reselect else ""), "n": n, "rows": [],
+                           "started": now_iso(), "phase": "reselecting" if reselect else "sampling"}
+            sv = self.survey
+        if reselect:
+            threading.Thread(target=self._survey_reselect, args=(sv,), daemon=True).start()
+
+    def _survey_reselect(self, sv):
+        """Re-write the current LTE band mask: the modem then re-selects its cells (the data session
+        stays up; tested on the MC889, 2026-12-05). Wait for the PCC to hold for 15 s, at most 90 s."""
+        def cancel(why):
+            with self.lock:
+                if self.survey is sv:
+                    self.survey = None
+            self.event("survey_cancelled", label=sv["label"], reason=why)
+        mask = self.extra.get("config", {}).get("lte_band_lock")
+        if not mask:
+            return cancel("current band mask unknown")
+        try:
+            self.actions.start("band_mask", {"mask": mask}, force=True, origin="survey")
+        except ValueError as e:
+            return cancel(str(e))
+        t_end = time.time() + 300
+        while time.time() < t_end and self.action.get("busy"):
+            time.sleep(1)
+        last = self.action.get("last", {})
+        if not last.get("ok"):
+            return cancel("re-select write failed: %s" % (last.get("error") or "rejected"))
+        steady_since, pcc, t_end = time.time(), None, time.time() + 90
+        while time.time() < t_end:
+            with self.lock:
+                r = dict(self.sample)
+            now = (r.get("earfcn"), r.get("pci")) if r.get("ppp_status") == "ppp_connected" else None
+            if now != pcc:
+                pcc, steady_since = now, time.time()
+            elif pcc and all(pcc) and time.time() - steady_since >= 15:
+                break
+            time.sleep(1)
+        with self.lock:
+            if self.survey is not sv:
+                return
+            sv.update(phase="sampling", started=now_iso(), rows=[])
 
     def survey_feed(self, row):
         with self.lock:
             sv = self.survey
+            if sv.get("phase", "sampling") != "sampling":
+                return
             sv["rows"].append(row)
             if len(sv["rows"]) < sv["n"]:
                 return
@@ -433,6 +497,8 @@ class Modem:
                 "last_write": self.persist.get("last_write", 0), "last_write_name": self.persist.get("last_write_name"),
                 "paused_until": self.paused_until if self.is_paused() else 0, "path": dict(self.path),
             }
+        if info["path"].get("ok") is False:
+            ping_ = {}    # the probes left through another modem: their numbers are not this modem's
         info["write_gap_left"] = max(0, int(WRITE_GAP_S - (time.time() - info["last_write"])))
         info["work_now"] = in_work(datetime.now(), self.work_hours)
         if trial and trial.get("until"):
@@ -442,7 +508,8 @@ class Modem:
             "row": row, "ping": ping_, "info": info, "scells": extra.get("scells", []), "config": cfg,
             "bands_enabled": self.drv.mask_bands(cfg.get("lte_band_lock")), "action": action,
             "revert": {"name": rv["name"], "due_in": int(rv["due"] - time.time()), "inverse": rv["inverse"]} if rv else None,
-            "survey": {"label": sv["label"], "got": len(sv["rows"]), "n": sv["n"]} if sv else None,
+            "survey": {"label": sv["label"], "got": len(sv["rows"]), "n": sv["n"],
+                       "phase": sv.get("phase", "sampling")} if sv else None,
             "trial": trial, "ngbr_count": len(extra.get("ngbr", [])),
         }
 

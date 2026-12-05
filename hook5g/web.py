@@ -351,7 +351,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if rest == "/survey/mark":
             label = str(body.get("label", "")).strip()[:60] or "point"
-            m.survey_start(label, max(3, min(20, int(body.get("samples") or 6))))
+            m.survey_start(label, max(3, min(20, int(body.get("samples") or 6))), reselect=bool(body.get("reselect")))
             return self._send(200, {"ok": True})
         if rest == "/survey/cancel":
             with m.lock:

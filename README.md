@@ -1,6 +1,6 @@
 # hook-5g
 
-Monitor and steer outdoor 5G/4G modems (currently ZTE MC889) from a small Python daemon with a mobile-friendly web UI.
+Monitor and steer outdoor 5G/4G modems (currently ZTE MC889 and MC888) from a small Python daemon with a mobile-friendly web UI.
 
 - Polls each modem every 5 s: serving cell, carrier aggregation, RSRP/RSRQ/SINR, 5G NSA status, neighbours.
 - Measures ping and loss through each modem's own path, and checks which modem the probes actually used.
@@ -21,6 +21,12 @@ cp .env.example .env && chmod 600 .env                     # passwords
 python3 -m hook5g                                          # foreground; logs in logs/
 sudo launchd/install.sh                                    # macOS: run as a LaunchDaemon
 ```
+
+Per modem in `settings.json`: `model` is `MC889` (outdoor; web user name `admin` or `user`) or `MC888`
+(indoor; web user name `user`); the older `"driver": "zte_mc889"` still means `MC889`. Set `"enabled": false`
+to keep a modem's entry, data and strategy without polling it. Two enabled modems may not share an address.
+`"ping": {"via": "modem"}` pings from the modem itself (its Network Tools page) instead of from this host,
+which measures each modem's own link whatever route the router picks ([docs/dual-wan.md](docs/dual-wan.md)).
 
 Each modem's strategy starts in `dry_run` from `config/strategy.example.json` (copied to
 `config/strategy.<id>.json`); list your known-good anchor cells there before switching it to `demote` or `full`.

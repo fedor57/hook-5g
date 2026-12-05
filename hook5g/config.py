@@ -9,6 +9,8 @@ import json
 import os
 import re
 
+from .drivers import LEGACY_DRIVERS, MODELS
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 LOGS = os.path.join(ROOT, "logs")
@@ -26,9 +28,9 @@ DEFAULTS = {
                    "ul_url": "https://speed.cloudflare.com/__up"},
     "modems": [],
 }
-MODEM_DEFAULTS = {"name": "", "side": "", "azimuth": None, "driver": "zte_mc889", "base_url": "",
+MODEM_DEFAULTS = {"enabled": True, "name": "", "side": "", "azimuth": None, "model": "", "base_url": "",
                   "username": "admin", "password_env": "",
-                  "ping": {"targets": ["1.1.1.1", "8.8.8.8"], "source_ip": "", "expect_hop": ""}}
+                  "ping": {"via": "host", "targets": ["1.1.1.1", "8.8.8.8"], "source_ip": "", "expect_hop": ""}}
 
 
 def load_env(path=None):
@@ -60,13 +62,23 @@ def load_settings(path=SETTINGS):
         if not m["base_url"]:
             raise SystemExit("settings: modem %s has no base_url" % m["id"])
         seen.add(m["id"])
+        if not m["enabled"]:
+            continue    # kept in the file (its data/ and strategy stay), not polled
+        m["model"] = m["model"] or LEGACY_DRIVERS.get(m.pop("driver", ""), "") or "MC889"
+        if m["model"] not in MODELS:
+            raise SystemExit("settings: modem %s has unknown model %r (known: %s)"
+                             % (m["id"], m["model"], ", ".join(MODELS)))
         m["name"] = m["name"] or m["id"]
         m["password_env"] = m["password_env"] or "MODEM_%s_PASSWORD" % m["id"].upper()
         m["host"] = re.sub(r"^\w+://", "", m["base_url"]).split("/")[0].split(":")[0]
         m["ping"]["expect_hop"] = m["ping"]["expect_hop"] or m["host"]
+        clash = [o["id"] for o in modems if o["host"] == m["host"]]
+        if clash:
+            raise SystemExit("settings: modems %s and %s both use %s; disable one (\"enabled\": false)"
+                             % (clash[0], m["id"], m["host"]))
         modems.append(m)
     if not modems:
-        raise SystemExit("settings: no modems configured")
+        raise SystemExit("settings: no enabled modems configured")
     s["modems"] = modems
     return s
 

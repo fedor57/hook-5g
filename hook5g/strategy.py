@@ -11,6 +11,7 @@ import os
 from collections import deque
 from datetime import datetime, timedelta
 
+from .drivers.base import AUTO_MODES
 from .lte import fnum
 from .report import in_work, parse_work_hours
 
@@ -52,7 +53,6 @@ DEFAULT_CONFIG = {
 }
 
 NSA_TYPES = ("ENDC", "LTE-NSA")
-AUTO_MODES = ("4G_AND_5G", "LTE_AND_5G")
 MODE_FOR = {"AUTO": "4G_AND_5G", "LTE_SAFE": "Only_LTE"}
 GAP_S = 60   # a hole in the samples longer than this resets all running durations
 

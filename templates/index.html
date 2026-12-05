@@ -97,9 +97,12 @@
   </section>
 
   <section id="tab-stability" class="tab">
+    <h3>Last 24 hours, newest first</h3>
+    <div class="scroll"><table id="st-last24"><thead><tr><th>Hour</th><th>Ping p50</th><th>p95</th><th>Loss %</th><th>SINR &lt; −5</th>
+      <th>PCC changes</th><th>5G detaches</th></tr></thead><tbody></tbody></table></div>
     <h3>Working hours, per day</h3>
     <div id="st-daily"></div>
-    <h3>By hour of day, last 7 days</h3>
+    <h3>Typical hour of day: last 7 days pooled</h3>
     <p class="muted" id="st-note"></p>
     <div class="scroll"><table id="st-table"><thead><tr><th>Hour</th><th>Ping p50</th><th>p95</th><th>Loss %</th><th>SINR &lt; −5</th>
       <th>PCC chg/day</th><th>5G detach/day</th></tr></thead><tbody></tbody></table></div>
@@ -178,6 +181,7 @@
     <div class="card">
       <label>Position / angle <input id="sv-label" placeholder="e.g. 120°" size="12"></label>
       <label>Samples <select id="sv-n"><option>5</option><option selected>6</option><option>8</option><option>10</option></select> (×5 s)</label>
+      <label title="Re-writes the current LTE band mask so the modem picks its cells afresh instead of keeping the cell from the previous position; sampling starts once the primary cell has held for 15 s. The data link stays up."><input type="checkbox" id="sv-reselect" checked> Re-select cells first</label>
       <button id="sv-mark">Mark position</button>
       <span id="sv-status" class="muted"></span>
     </div>

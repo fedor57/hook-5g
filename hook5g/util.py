@@ -92,8 +92,13 @@ def ping(host, source_ip=""):
         out = subprocess.run(cmd + [host], capture_output=True, text=True, timeout=8).stdout
     except subprocess.TimeoutExpired:
         return {"sent": 3, "recv": 0, "avg": None, "max": None}
+    return parse_ping(out)
+
+
+def parse_ping(out, sent_default=3):
+    """Summary of a ping run's text output (macOS, Linux or busybox): sent, received, avg and max ms."""
     m = re.search(r"(\d+) packets transmitted, (\d+) (?:packets )?received", out)
-    sent, recv = (int(m.group(1)), int(m.group(2))) if m else (3, 0)
+    sent, recv = (int(m.group(1)), int(m.group(2))) if m else (sent_default, 0)
     # duplicate replies are counted as received ("+1 duplicates"), which made loss negative
     d = re.search(r"\+(\d+) duplicates", out)
     recv = max(0, min(sent, recv - (int(d.group(1)) if d else 0)))

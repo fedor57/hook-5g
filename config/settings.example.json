@@ -19,11 +19,12 @@
       "name": "ZTE-S",
       "side": "south",
       "azimuth": 180,
-      "driver": "zte_mc889",
+      "model": "MC889",
       "base_url": "http://192.168.254.1",
       "username": "admin",
       "password_env": "MODEM_M1_PASSWORD",
       "ping": {
+        "via": "host",
         "targets": [
           "1.1.1.1",
           "8.8.8.8"
@@ -37,11 +38,12 @@
       "name": "ZTE-N",
       "side": "north",
       "azimuth": 0,
-      "driver": "zte_mc889",
+      "model": "MC888",
       "base_url": "http://192.168.253.1",
-      "username": "admin",
+      "username": "user",
       "password_env": "MODEM_M2_PASSWORD",
       "ping": {
+        "via": "host",
         "targets": [
           "1.0.0.1",
           "8.8.4.4"

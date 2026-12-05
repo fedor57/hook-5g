@@ -14,3 +14,4 @@ __pycache__/
 # personal notes, surveys, old files
 notes/
 launchd/*.plist
+config/*.bak*

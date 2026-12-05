@@ -33,6 +33,15 @@ in the Overview would show whichever WAN the router happens to pick.
 4. **A second NIC (e.g. USB Ethernet) directly on the modem's LAN.** Bypasses the router, so it measures
    the modem alone, but the Mac then sits on two networks and needs care with its routing table and DNS.
 
+## Pinging from the modem itself (simplest)
+
+ZTE MC889 / MC888 firmware has a ping tool (web UI: Advanced Settings → Others → Network Tools). With
+`"ping": {"via": "modem"}` the daemon uses it: the modem pings each target over its own mobile link
+(4 packets, ~3 s per target, one target at a time), so the router's WAN choice does not matter and no
+policy routes or extra IPs are needed. It measures the mobile link only, not the LAN/router hop.
+API: `goformId=DIAGLOG, DIAG_URL=<host>, DIAG_CHECK=0` (a set command with AD), output at `/PingMessages`;
+it needs the daemon's own login session. Speed tests still go through the Mac's route.
+
 ## Verifying the path
 
 Behind the router, hop 1 is the router and hop 2 is the LAN address of the modem the packet left through.
@@ -45,3 +54,5 @@ ping -n -c 1 -m 2 -S 192.168.1.19 1.1.1.1    # macOS; expect "from 192.168.253.1
 (`traceroute -s` refuses alias addresses on macOS; `ping -S` accepts them.)
 The daemon does this every 5 minutes per modem and compares the result with `ping.expect_hop`
 (default: the host in `base_url`). On a mismatch it logs `path_wrong` and marks the path red on the Overview.
+While the path is wrong, that modem's pings are left out of its samples (empty ping/loss), so the other
+modem's latency and loss are never counted against it, and the strategy sees no loss for it.

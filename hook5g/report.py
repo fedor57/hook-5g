@@ -4,6 +4,7 @@ import os
 import re
 from datetime import date, datetime, timedelta
 
+from .drivers.base import AUTO_MODES
 from .lte import fnum
 
 DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
@@ -83,7 +84,7 @@ def _file_stats(path, wh):
                 if ping is not None:
                     work["ping"].append(ping)
             m = r.get("mode")
-            if m in ("4G_AND_5G", "LTE_AND_5G"):
+            if m in AUTO_MODES:
                 modes["auto"] += 1
             elif m == "Only_LTE":
                 modes["lte"] += 1
@@ -112,9 +113,10 @@ def stability(data_dir, wh, days=7, poll_s=5, actions=None):
     files = [(d, p) for d, p in files if os.path.exists(p)]
     agg = [{"n": 0, "ping": [], "loss": [], "sinr_n": 0, "sinr_low": 0, "pcc": 0, "nr_det": 0, "days": 0}
            for _ in range(24)]
-    daily = []
+    daily, by_date = [], {}
     for d, p in files:
         st = _file_stats(p, wh)
+        by_date[d] = st
         for i, h in enumerate(st["hours"]):
             a = agg[i]
             if h["n"]:
@@ -143,5 +145,21 @@ def stability(data_dir, wh, days=7, poll_s=5, actions=None):
             "pcc_per_day": round(a["pcc"] / dd, 1) if a["n"] else None,
             "nr_det_per_day": round(a["nr_det"] / dd, 1) if a["n"] else None,
         })
-    return {"days": [d.isoformat() for d, _ in files], "hours": hours, "daily": daily[::-1],
+    # sliding window: the last 24 clock hours, newest (the current, unfinished hour) first
+    now = datetime.now()
+    last24 = []
+    for k in range(24):
+        t = now - timedelta(hours=k)
+        st = by_date.get(t.date())
+        h = st["hours"][t.hour] if st else None
+        row = {"date": t.date().isoformat(), "hour": t.hour, "current": k == 0, "work": in_work(t, wh),
+               "samples": h["n"] if h else 0}
+        if h and h["n"]:
+            row.update({
+                "ping_p50": _pct(h["ping"], 50), "ping_p95": _pct(h["ping"], 95),
+                "loss": round(sum(h["loss"]) / len(h["loss"]), 2) if h["loss"] else None,
+                "sinr_low_pct": round(100.0 * h["sinr_low"] / h["sinr_n"], 1) if h["sinr_n"] else None,
+                "pcc": h["pcc"], "nr_det": h["nr_det"]})
+        last24.append(row)
+    return {"days": [d.isoformat() for d, _ in files], "hours": hours, "last24": last24, "daily": daily[::-1],
             "sinr_low": SINR_LOW, "loss_bad": LOSS_BAD, "outage_s": OUTAGE_S}
