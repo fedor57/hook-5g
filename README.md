@@ -31,7 +31,8 @@ which measures each modem's own link whatever route the router picks ([docs/dual
 Each modem's strategy starts in `dry_run` from `config/strategy.example.json` (copied to
 `config/strategy.<id>.json`); list your known-good anchor cells there before switching it to `demote` or `full`.
 
-Two modems behind one router: give each its own LAN subnet, and see [docs/dual-wan.md](docs/dual-wan.md)
+Two modems behind one router: see [docs/two-modems.md](docs/two-modems.md) for a tested setup and tuning notes,
+and [docs/dual-wan.md](docs/dual-wan.md)
 for pinning each modem's measurements to its own WAN.
 
 Design notes: [docs/SPEC.md](docs/SPEC.md).

@@ -16,15 +16,15 @@
   "modems": [
     {
       "id": "m1",
-      "name": "ZTE-S",
+      "name": "Outdoor MC889",
       "side": "south",
       "azimuth": 180,
       "model": "MC889",
       "base_url": "http://192.168.254.1",
-      "username": "admin",
+      "username": "user",
       "password_env": "MODEM_M1_PASSWORD",
       "ping": {
-        "via": "host",
+        "via": "modem",
         "targets": [
           "1.1.1.1",
           "8.8.8.8"
@@ -35,21 +35,21 @@
     },
     {
       "id": "m2",
-      "name": "ZTE-N",
+      "name": "Indoor MC888",
       "side": "north",
       "azimuth": 0,
       "model": "MC888",
-      "base_url": "http://192.168.253.1",
+      "base_url": "http://192.168.0.1",
       "username": "user",
       "password_env": "MODEM_M2_PASSWORD",
       "ping": {
-        "via": "host",
+        "via": "modem",
         "targets": [
-          "1.0.0.1",
-          "8.8.4.4"
+          "1.1.1.1",
+          "8.8.8.8"
         ],
-        "source_ip": "192.168.1.19",
-        "expect_hop": "192.168.253.1"
+        "source_ip": "",
+        "expect_hop": "192.168.0.1"
       }
     }
   ]
