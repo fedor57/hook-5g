@@ -9,6 +9,7 @@ import json
 import os
 import re
 
+from . import traffic
 from .drivers import LEGACY_DRIVERS, MODELS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +31,8 @@ DEFAULTS = {
 }
 MODEM_DEFAULTS = {"enabled": True, "name": "", "side": "", "azimuth": None, "model": "", "base_url": "",
                   "username": "admin", "password_env": "",
-                  "ping": {"via": "host", "targets": ["1.1.1.1", "8.8.8.8"], "source_ip": "", "expect_hop": ""}}
+                  "ping": {"via": "host", "targets": ["1.1.1.1", "8.8.8.8"], "source_ip": "", "expect_hop": ""},
+                  "traffic": {}}
 
 
 def load_env(path=None):
@@ -57,6 +59,10 @@ def load_settings(path=SETTINGS):
     for m in user.get("modems", []):
         m = dict(MODEM_DEFAULTS, **m)
         m["ping"] = dict(MODEM_DEFAULTS["ping"], **m.get("ping", {}))
+        try:
+            m["traffic"] = traffic.config(m.get("traffic"))
+        except (TypeError, ValueError) as e:
+            raise SystemExit("settings: modem %s: %s" % (m.get("id"), e))
         if not re.fullmatch(r"[a-z0-9_]+", m.get("id", "")) or m["id"] in seen:
             raise SystemExit("settings: each modem needs a unique id of a-z, 0-9, _ (got %r)" % m.get("id"))
         if not m["base_url"]:

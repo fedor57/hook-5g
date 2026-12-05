@@ -50,6 +50,12 @@
         ],
         "source_ip": "",
         "expect_hop": "192.168.0.1"
+      },
+      "traffic": {
+        "soft_gb": 300,
+        "limit_gb": 450,
+        "period": "monthly",
+        "start_day": 1
       }
     }
   ]

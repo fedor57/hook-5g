@@ -5,6 +5,8 @@ Monitor and steer outdoor 5G/4G modems (currently ZTE MC889 and MC888) from a sm
 - Polls each modem every 5 s: serving cell, carrier aggregation, RSRP/RSRQ/SINR, 5G NSA status, neighbours.
 - Measures ping and loss through each modem's own path, and checks which modem the probes actually used.
 - Logs everything to plain CSV/JSONL per modem; charts, a best-cells table and a working-hours stability report.
+- Counts each modem's data usage itself from the modem's byte counters, per billing period, with a soft limit
+  and a cap ([docs/traffic.md](docs/traffic.md)).
 - Guarded actions: network mode, LTE band mask, cell lock, reboot. Each one needs confirmation, is rate-limited and
   logged with before/after values, and can auto-revert.
 - Guided cell trial: lock a candidate cell, measure, then keep or revert.

@@ -446,6 +446,7 @@ function renderOverview(o) {
         ${card("Loss", p.loss, " %", "loss", offPath(i) || pingVia(i) || (path.ok ? `via ${esc(path.hop)}` : ""))}
         ${card("5G SINR", r.nr_sinr, " dB", "sinr", nr)}
         ${card("Link up", r.link_s ? dur(r.link_s) : "", "", null, `↓ ${mbps(r.rx_bps)} ↑ ${mbps(r.tx_bps)} Mbps`)}
+        ${usageCard(m.traffic)}
       </div>
       <div class="muted ov-sub">${last}</div>
     </div>`;
@@ -464,6 +465,7 @@ async function refresh() {
     if (TAB === "strategy") await renderStrategy();
     if (TAB === "stability" && !(refresh.n++ % 12)) await renderStability();
     if (TAB === "survey") await renderSurvey(NOW);
+    if (TAB === "traffic" && !(refresh.n++ % 6)) await renderTraffic();
   } catch (e) {
     const st = $("#hdr-status"); st.className = "pill bad"; st.textContent = "daemon unreachable";
   }

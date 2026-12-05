@@ -15,6 +15,7 @@ import requests
 
 from ..lte import band_of, fnum, hex2dec, parse_ngbr, parse_scells
 from ..util import parse_ping
+from ..traffic import counters
 from .base import Driver, DriverError, LoginBlocked
 
 READ_FIELDS = [
@@ -25,6 +26,9 @@ READ_FIELDS = [
     "nr5g_action_channel", "nr5g_action_band", "nr5g_pci", "Z5g_rsrp", "Z5g_rsrq", "Z5g_SINR",
     "lte_band_lock", "nr5g_band_lock", "lte_pci_lock", "lte_earfcn_lock",
     "realtime_time", "realtime_rx_thrpt", "realtime_tx_thrpt",
+    # byte counters for data usage (hook5g/traffic.py)
+    "realtime_rx_bytes", "realtime_tx_bytes", "monthly_rx_bytes", "monthly_tx_bytes",
+    "total_rx_bytes", "total_tx_bytes", "traffic_clear_date",
 ]
 CONFIG_FIELDS = ["net_select", "lte_band_lock", "lte_pci_lock", "lte_earfcn_lock", "nr5g_band_lock"]
 
@@ -145,6 +149,7 @@ class ZteGoform(Driver):
             "link_s": r.get("realtime_time", ""),
             "scells": scells, "ngbr": parse_ngbr(r.get("ngbr_cell_info")),
             "config": {k: r.get(k, "") for k in CONFIG_FIELDS},
+            "traffic": counters(r),
         }
 
     # --- writes ---

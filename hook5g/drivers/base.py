@@ -51,7 +51,8 @@ class Driver:
     # --- reads ---
     def read(self):
         """One status read. Returns (logged_in, sample) where sample has the CSV fields (without ts/ping),
-        plus 'scells' (list), 'ngbr' (list) and 'config' (dict)."""
+        plus 'scells' (list), 'ngbr' (list), 'config' (dict) and 'traffic' (byte counters, see
+        hook5g.traffic.counters; absent if the model has none)."""
         raise NotImplementedError
 
     def config(self):

@@ -12,7 +12,7 @@ import traceback
 from collections import deque
 from datetime import datetime, timedelta
 
-from . import strategy
+from . import strategy, traffic
 from .cells import CellTracker
 from .config import DATA, strategy_path, STRATEGY_EXAMPLE
 from .drivers import DriverError, LoginBlocked, make as make_driver
@@ -25,6 +25,7 @@ log = logging.getLogger("hook5g")
 POLL_S = 5
 PING_S = 10
 NGBR_S = 60
+TRAFFIC_S = 60          # byte counters come with every read (same session); one sample a minute is kept
 PATH_CHECK_S = 300
 WRITE_GAP_S = 600
 LOSS_EVENT_PCT = 20
@@ -88,6 +89,7 @@ class Modem:
         self.login_blocked = False
         self.login_at = 0
         self.last_cells_save = 0
+        self.last_traffic = 0
         self.cells = CellTracker(os.path.join(self.dir, "cells.json"),
                                  on_good=lambda c, why: self.event("good_cell", cell=c["cell"], band=c["band"],
                                                                    why=why, best=c["best"], count=c["count"]))
@@ -97,6 +99,7 @@ class Modem:
         self.actions = Actions(self)
         self.trial = Trial(self)
         self.strategy = StrategyRunner(self)
+        self.traffic = traffic.Meter(self.dir, cfg["traffic"], on_event=self._traffic_event)
         self._load_history()
 
     # --- persistence ---
@@ -232,6 +235,12 @@ class Modem:
             sv = self.survey
         if not s:
             return
+        if s.get("traffic") and t - self.last_traffic >= TRAFFIC_S and traffic.usable(s["traffic"]):
+            self.last_traffic = t
+            try:
+                self.traffic.observe(s["traffic"], t)
+            except Exception:
+                log.error("[%s] traffic accounting failed\n%s", self.id, traceback.format_exc())
         if t - self.last_ngbr >= NGBR_S:
             self.last_ngbr = t
             with open(os.path.join(self.dir, datetime.now().strftime("%Y-%m-%d") + "-ngbr.jsonl"), "a") as f:
@@ -248,6 +257,12 @@ class Modem:
             self.last_cells_save = t
             self.cells.save()
         self.detect(row)
+
+    def _traffic_event(self, kind, **kw):
+        self.event(kind, **kw)
+        if kind == "traffic_threshold":
+            notify("%s: data usage" % self.name, "%s (%s GB used)" % (kw["message"], kw["used_gb"]),
+                   (self.strategy.cfg or {}).get("notify_ntfy_url"))
 
     def detect(self, row):
         prev, self.prev = self.prev, row
@@ -526,7 +541,8 @@ class Modem:
                 "strategy": {k: st[k] for k in ("phase", "state", "frozen", "last", "config_error", "hold_until",
                                                 "hold_reason", "probation_left", "next_promote", "protected_now", "quiet_until",
                                                 "actions_today", "max_actions")},
-                "promote_blockers": st["signals"].get("promote_blockers") or []}
+                "promote_blockers": st["signals"].get("promote_blockers") or [],
+                "traffic": self.traffic.brief()}
 
     def api_history(self, hours):
         since = time.time() - hours * 3600

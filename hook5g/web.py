@@ -3,7 +3,8 @@
 Routes
     /                         dashboard (Overview + one tab per modem)
     /api/meta /api/overview   global
-    /api/m/<id>/...           one modem: now, history, neighbours, events, survey, strategy, cells, stability, ...
+    /api/m/<id>/...           one modem: now, history, neighbours, events, survey, strategy, cells, stability,
+                              traffic (data usage), ...
     /modem/<id>/              open that modem's own web UI through the proxy (sets the hm cookie)
     anything else             proxied to the modem selected by the hm cookie, with the daemon's session
 """
@@ -286,6 +287,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, m.days())
         if rest == "/cells":
             return self._send(200, m.cells.list())
+        if rest == "/traffic":
+            return self._send(200, m.traffic.summary())
         if rest == "/stability":
             return self._send(200, m.api_stability())
         return self._send(404, {"error": "not found"})

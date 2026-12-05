@@ -24,6 +24,7 @@
     <button data-tab="ngbr">Cells</button>
     <button data-tab="strategy">Strategy</button>
     <button data-tab="stability">Stability</button>
+    <button data-tab="traffic">Usage</button>
     <button data-tab="events">Events</button>
     <button data-tab="actions">Actions</button>
     <button data-tab="survey">Survey</button>
@@ -106,6 +107,20 @@
     <p class="muted" id="st-note"></p>
     <div class="scroll"><table id="st-table"><thead><tr><th>Hour</th><th>Ping p50</th><th>p95</th><th>Loss %</th><th>SINR &lt; −5</th>
       <th>PCC chg/day</th><th>5G detach/day</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="tab-traffic" class="tab">
+    <p id="tf-status"></p>
+    <div class="grid" id="tf-cards"></div>
+    <div id="tf-charts" style="margin-top:10px"></div>
+    <p class="muted">Counted by this daemon from the modem's byte counters, never reset on the modem; limits and the period are
+      <code>traffic</code> in <code>config/settings.json</code>. Hover or tap a bar for download / upload.</p>
+    <h3>Per day</h3>
+    <div class="scroll"><table id="tf-days"><thead><tr><th>Day</th><th>Used</th><th>Download</th><th>Upload</th><th>Measured</th></tr></thead><tbody></tbody></table></div>
+    <h3>Earlier periods</h3>
+    <div class="scroll"><table id="tf-prev"><thead><tr><th>Period</th><th>Used</th><th>Down GB</th><th>Up GB</th><th>Measured</th></tr></thead><tbody></tbody></table></div>
+    <h3>The modem's own counters</h3>
+    <div id="tf-device" class="kv"></div>
   </section>
 
   <section id="tab-events" class="tab">
@@ -198,6 +213,7 @@
   </form>
 </dialog>
 
+<script src="/static/traffic.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
