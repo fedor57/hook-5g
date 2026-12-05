@@ -18,7 +18,10 @@ BIN="/usr/local/libexec/$NAME"
 [ -f "$ROOT/config/settings.json" ] || { echo "create config/settings.json first (see config/settings.example.json)"; exit 1; }
 
 mkdir -p "$ROOT/logs" /usr/local/libexec
-REAL="$("$PYTHON" -c 'import os, sys; print(os.path.realpath(sys.executable))')"
+# A framework build's python3 is only a stub that re-executes Python.app, so copy the binary inside Python.app.
+REAL="$("$PYTHON" -c 'import os, sys
+app = os.path.join(sys.base_prefix, "Resources/Python.app/Contents/MacOS/Python")
+print(app if os.path.exists(app) else os.path.realpath(sys.executable))')"
 install -m 755 -o root -g wheel "$REAL" "$BIN.new"
 codesign -s - -f -i "$NAME" "$BIN.new" 2>/dev/null
 if (cd "$ROOT" && "$BIN.new" -c 'import hook5g.app, requests'); then
