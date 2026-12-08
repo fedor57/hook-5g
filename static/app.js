@@ -231,10 +231,16 @@ async function renderStrategy() {
     ["Ping p95 5 min", `${g.p95_5m ?? "—"} ms`],
     ["Upload", `${g.ul_mbps ?? "—"} Mbps` + (g.busy ? " · busy" : "")],
     ["No service", `${g.no_service_s ?? 0} s`],
-  ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
+  ].concat(c.good_nr_pci && c.good_nr_pci.length ? [
+    ["5G cell (PCI)", flag(g.nr_pci && !c.good_nr_pci.includes(g.nr_pci), esc(g.nr_pci || "—")) +
+      (g.weak_nr_s ? ` · off good cell ${Math.floor(g.weak_nr_s / 60)}/${Math.round(c.weak_nr_s / 60)} min, median SINR ` +
+        flag(g.weak_nr_sinr != null && g.weak_nr_sinr < c.weak_nr_sinr, `${g.weak_nr_sinr ?? "—"} dB`) : " · good")],
+    ["Refresh", `${s.refreshes_today} / ${c.refresh_per_day} today` + (s.next_refresh ? ` · next not before ${hm(s.next_refresh)}` : "") +
+      (c.refresh_live || s.phase === "full" ? "" : " · dry run")],
+  ] : []).map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
   const ev = (await mapi("/events?n=1000")).filter(e => /^(would_|strategy_)/.test(e.type)).slice(0, 40);
   $("#sg-events tbody").innerHTML = ev.map(e => `<tr><td>${esc(new Date(e.ts).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}))}</td>
-    <td class="${/demote|reboot|freeze/.test(e.type) ? "bad" : /promote/.test(e.type) ? "good" : ""}">${esc(e.type)}</td><td class="det">${esc(e.reason || e.label || e.to || e.phase || "")}</td></tr>`).join("")
+    <td class="${/demote|reboot|refresh|freeze/.test(e.type) ? "bad" : /promote/.test(e.type) ? "good" : ""}">${esc(e.type)}</td><td class="det">${esc(e.reason || e.label || e.to || e.phase || "")}</td></tr>`).join("")
     || `<tr><td colspan=3 class=muted>no decisions yet</td></tr>`;
   const days = $("#rp-day");
   if (!days.options.length) (await mapi("/strategy/days")).reverse().forEach(d => days.add(new Option(d, d)));

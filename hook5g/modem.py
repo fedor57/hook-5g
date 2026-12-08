@@ -1153,6 +1153,8 @@ class StrategyRunner:
             nxt = self.eng.next_promote(t)
             acts = self.eng._count_today("actions", t)
             reboots = self.eng._count_today("reboots", t)
+            refreshes = self.eng._count_today("refreshes", t)
+            nxt_refresh = self.eng.next_refresh(t)
             prot = self.eng.protected(datetime.now())
         c = self.cfg
         return {"phase": c["phase"], "config_error": self.cfg_error, "config_file": os.path.basename(self.path),
@@ -1161,6 +1163,7 @@ class StrategyRunner:
                 "probation_left": max(0, int(s["probation_until"] - t)), "last": s["last"],
                 "next_promote": nxt if nxt > t else None, "backoff_h": self.eng.backoff_s(t) / 3600,
                 "actions_today": acts, "max_actions": c["max_actions_day"], "reboots_today": reboots,
+                "refreshes_today": refreshes, "next_refresh": nxt_refresh if nxt_refresh > t else None,
                 "protected_now": prot, "signals": sig,
                 "config": {k: v for k, v in c.items() if not k.startswith("_") and k != "notify_ntfy_url"},
                 "notify": "ntfy" if c["notify_ntfy_url"] else "off"}
