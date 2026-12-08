@@ -38,5 +38,15 @@
   "mode_gap_failure_s": 120,
   "max_actions_day": 8,
   "settle_s": 120,
-  "notify_ntfy_url": ""
+  "notify_ntfy_url": "",
+  "good_nr_pci": [],
+  "weak_nr_sinr": 7.0,
+  "weak_nr_s": 1200,
+  "refresh_gap_h": [
+    1,
+    2,
+    4
+  ],
+  "refresh_per_day": 4,
+  "refresh_live": false
 }

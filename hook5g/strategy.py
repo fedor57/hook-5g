@@ -44,6 +44,13 @@ DEFAULT_CONFIG = {
     "recovery_loss_5m": 50,
     "reboots_per_hour": 1,
     "reboots_per_day": 3,
+    # refresh: 5G stuck on a weak n78 cell -> reboot so the modem picks its 5G cell again
+    "good_nr_pci": [],                  # n78 PCIs known to be good; empty = refresh rule off
+    "weak_nr_sinr": 7.0,                # median 5G SINR below this ...
+    "weak_nr_s": 1200,                  # ... on a cell not in good_nr_pci for this long
+    "refresh_gap_h": [1, 2, 4],         # wait after the 1st, 2nd, 3rd... refresh of the day
+    "refresh_per_day": 4,
+    "refresh_live": False,              # refresh for real even when phase is not full
     # rails
     "mode_gap_s": 600,
     "mode_gap_failure_s": 120,
@@ -91,7 +98,7 @@ def load_config(path, example=None):
 def fresh_state():
     return {"state": None, "hold_until": 0, "hold_reason": "", "frozen": "", "frozen_day": "",
             "last_demote": 0, "backoff_i": 0, "probation_until": 0, "last_mode_change": 0,
-            "actions": [], "reboots": [], "promotes": [], "pending": None, "last": None,
+            "actions": [], "reboots": [], "promotes": [], "refreshes": [], "pending": None, "last": None,
             "quiet_until": 0}
 
 
@@ -104,6 +111,7 @@ class Engine:
         self.prev_t = None
         self.prev_mode = None
         self.last_nr = ""
+        self.last_nr_pci = ""
         self.sig = {}
 
     # --- signals ---
@@ -124,10 +132,13 @@ class Engine:
         nr_on = bool(r.get("nr_rsrp")) and connected
         if r.get("nr_arfcn"):
             self.last_nr = r["nr_arfcn"]
+        if r.get("nr_pci"):
+            self.last_nr_pci = r["nr_pci"]
         anchor = "%s:%s" % (r["earfcn"], r["pci"]) if r.get("earfcn") else ""
         self.win.append((t, {"nr_on": nr_on, "loss": fnum(r.get("loss")), "ping": fnum(r.get("ping_avg")),
-                             "tx": fnum(r.get("tx_bps")), "connected": connected}))
-        while self.win and t - self.win[0][0] > 960:
+                             "tx": fnum(r.get("tx_bps")), "connected": connected,
+                             "nr_sinr": fnum(r.get("nr_sinr")) if nr_on else None}))
+        while self.win and t - self.win[0][0] > max(960, c["weak_nr_s"]):
             self.win.popleft()
         def last(sec):
             return [x for ts, x in self.win if t - ts <= sec]
@@ -143,6 +154,9 @@ class Engine:
         wb = last(c["busy_s"])
         tx = mean([x["tx"] for x in wb])
         loss_30s = mean([x["loss"] for x in last(30)])
+        weak_s = self._dur("weak_nr", nsa and connected and bool(c["good_nr_pci"]) and bool(self.last_nr_pci)
+                           and self.last_nr_pci not in c["good_nr_pci"], t)
+        nr_sinrs = sorted(x["nr_sinr"] for x in last(weak_s) if x["nr_sinr"] is not None) if weak_s else []
         self.sig = {
             "mode": r.get("mode", ""), "network_type": r.get("network_type", ""), "anchor": anchor,
             "nr_arfcn": r.get("nr_arfcn", "") or "", "last_nr": self.last_nr,
@@ -159,6 +173,8 @@ class Engine:
             "ul_mbps": round(tx * 8 / 1e6, 2) if tx is not None else None,
             "busy": tx is not None and span >= c["busy_s"] and tx * 8 / 1e6 >= c["busy_ul_mbps"],
             "connected": connected, "span_s": round(span),
+            "nr_pci": self.last_nr_pci, "weak_nr_s": round(weak_s),
+            "weak_nr_sinr": nr_sinrs[len(nr_sinrs) // 2] if nr_sinrs else None,
         }
         return self.sig
 
@@ -175,6 +191,14 @@ class Engine:
         i = s["backoff_i"] if s["last_demote"] and t - s["last_demote"] < self.cfg["backoff_reset_h"] * 3600 else 0
         steps = self.cfg["backoff_h"]
         return steps[min(i, len(steps) - 1)] * 3600
+
+    def next_refresh(self, t):
+        """Earliest time for the next refresh: the gap grows with each refresh of the day."""
+        today = [x for x in self.s.get("refreshes", []) if self._today(x) == self._today(t)]
+        if not today:
+            return 0
+        steps = self.cfg["refresh_gap_h"]
+        return today[-1] + steps[min(len(today) - 1, len(steps) - 1)] * 3600
 
     def next_promote(self, t):
         s = self.s
@@ -250,6 +274,14 @@ class Engine:
                 out.append(self._decide("freeze", "daily action limit (%d) reached" % c["max_actions_day"], t))
             return out
 
+        # refresh: 5G on a weak cell for a long time; a reboot makes the modem pick its 5G cell again
+        if sig["weak_nr_s"] >= c["weak_nr_s"] and sig["weak_nr_sinr"] is not None \
+                and sig["weak_nr_sinr"] < c["weak_nr_sinr"] and t >= self.next_refresh(t) \
+                and self._count_today("refreshes", t) < c["refresh_per_day"] and acts_today < c["max_actions_day"]:
+            out.append(self._decide("refresh", "5G on weak cell PCI %s for %d min (median SINR %.1f dB)"
+                                    % (sig["nr_pci"], sig["weak_nr_s"] // 60, sig["weak_nr_sinr"]), t))
+            return out
+
         if s["state"] == "AUTO":
             why = []
             if sig["nr_flaps_60s"] >= c["flaps_60s"]:
@@ -304,7 +336,7 @@ class Engine:
         """Record that decision `d` took effect (really, or virtually in dry-run)."""
         s, t = self.s, d["t"]
         k = d["kind"]
-        if k in ("demote", "promote", "reboot"):
+        if k in ("demote", "promote", "reboot", "refresh"):
             s["actions"] = [x for x in s["actions"] if t - x < 2 * 86400] + [t]
         if k == "demote":
             recent = s["last_demote"] and t - s["last_demote"] < self.cfg["backoff_reset_h"] * 3600
@@ -320,6 +352,8 @@ class Engine:
             s["pending"] = {"to": "AUTO", "t": t}
         elif k == "reboot":
             s["reboots"] = [x for x in s["reboots"] if t - x < 2 * 86400] + [t]
+        elif k == "refresh":
+            s["refreshes"] = [x for x in s.get("refreshes", []) if t - x < 2 * 86400] + [t]
         elif k == "freeze":
             s["frozen"], s["frozen_day"] = d["reason"], self._today(t)
         s["last"] = {"t": t, "kind": k, "reason": d["reason"]}
@@ -361,7 +395,7 @@ def replay(path, cfg, write_times=(), detect=False):
             if detect and mode_state(r.get("mode")) and eng.s["state"] != "HOLD":
                 eng.s["state"] = eng.prev_mode = mode_state(r.get("mode"))
             lw = max([w for w in writes if w <= t] + [d["t"] for d in decisions
-                                                       if d["kind"] in ("demote", "promote", "reboot")] + [0])
+                                                       if d["kind"] in ("demote", "promote", "reboot", "refresh")] + [0])
             for d in eng.step(t, r, {"last_write": lw}):
                 eng.commit(d)
                 decisions.append(d)
@@ -372,11 +406,12 @@ def replay(path, cfg, write_times=(), detect=False):
     return {"samples": n, "decisions": [_brief(d) for d in decisions],
             "time_pct": {k: round(100.0 * v / total, 1) for k, v in time_in.items()},
             "counts": {k: sum(1 for d in decisions if d["kind"] == k)
-                       for k in ("demote", "promote", "reboot", "adopt", "freeze")}}
+                       for k in ("demote", "promote", "reboot", "refresh", "adopt", "freeze")}}
 
 
 def _brief(d):
     keep = ("mode", "network_type", "anchor", "last_nr", "nr_flaps_60s", "bad_nr_s", "anchor_bad_s",
-            "anchor_good_s", "loss_30s", "loss_5m", "p95_5m", "no_service_s", "ul_mbps", "busy")
+            "anchor_good_s", "loss_30s", "loss_5m", "p95_5m", "no_service_s", "ul_mbps", "busy",
+            "nr_pci", "weak_nr_s", "weak_nr_sinr")
     return {"ts": datetime.fromtimestamp(d["t"]).astimezone().isoformat(timespec="seconds"), "kind": d["kind"],
             "reason": d["reason"], "state_before": d["state"], "signals": {k: d["signals"].get(k) for k in keep}}

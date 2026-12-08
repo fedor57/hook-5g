@@ -573,10 +573,10 @@ class Modem:
     def api_stability(self):
         acts = {}
         for e in self.event.read(20000, time.time() - 8 * 86400):
-            if e["type"] in ("strategy_demote", "strategy_promote", "strategy_reboot"):
+            if e["type"] in ("strategy_demote", "strategy_promote", "strategy_reboot", "strategy_refresh"):
                 a = acts.setdefault(e["ts"][:10], {"actions": 0, "reboots": 0})
                 a["actions"] += 1
-                a["reboots"] += e["type"] == "strategy_reboot"
+                a["reboots"] += e["type"] in ("strategy_reboot", "strategy_refresh")
         return stability(self.dir, self.work_hours, days=7, poll_s=POLL_S, actions=acts)
 
     def days(self):
@@ -1044,6 +1044,7 @@ class StrategyRunner:
     def real(self, kind):
         phase = self.cfg["phase"]
         return phase == "full" or (phase == "demote" and kind == "demote") or \
+            (kind == "refresh" and self.cfg.get("refresh_live")) or \
             kind in ("freeze", "unfreeze", "adopt", "hold_end")
 
     def tick(self, row):
@@ -1079,8 +1080,8 @@ class StrategyRunner:
             m.event("would_" + kind, reason=d["reason"], state=d["state"], phase=self.cfg["phase"], signals=snap)
             self.eng.commit(d)   # dry-run: evolve as if done, so rate limits/backoff are realistic
             return
-        if kind in ("demote", "promote", "reboot"):
-            name, params = ("reboot", {}) if kind == "reboot" else \
+        if kind in ("demote", "promote", "reboot", "refresh"):
+            name, params = ("reboot", {}) if kind in ("reboot", "refresh") else \
                 ("network_mode", {"mode": strategy.MODE_FOR["LTE_SAFE" if kind == "demote" else "AUTO"]})
             try:
                 m.actions.start(name, params, force=True, origin="strategy",
@@ -1091,7 +1092,8 @@ class StrategyRunner:
             self.eng.commit(d)
             m.event("strategy_" + kind, reason=d["reason"], state=d["state"], signals=snap)
             self._notify({"demote": "switched to 4G only", "promote": "switched back to 4G+5G",
-                          "reboot": "rebooting the modem"}[kind], d["reason"])
+                          "reboot": "rebooting the modem",
+                          "refresh": "rebooting the modem to leave a weak 5G cell"}[kind], d["reason"])
             if d.get("then_freeze"):
                 self._notify("strategy frozen", d["reason"])
         else:

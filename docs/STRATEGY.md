@@ -58,6 +58,15 @@ After promotion: **probation 10 min**. Any demote condition during probation →
 - `no_service_s ≥ 120` or `loss_5m ≥ 50 %` with ppp connected → reboot modem
 - At most 1 reboot per hour, 3 per day; above that, stop acting and notify
 
+### Refresh (5G stuck on a weak cell)
+The modem sometimes settles its n78 leg on a weak cell (SINR 1–6 dB) and stays there for hours, while the
+anchor is fine and there is no loss, so none of the rules above fire. A reboot makes it pick its 5G cell again.
+- 5G (NSA) on a cell whose PCI is not in `good_nr_pci` for `weak_nr_s` (20 min), with median 5G SINR over
+  that time below `weak_nr_sinr` (7 dB) → reboot the modem (`strategy_refresh` event)
+- After the 1st, 2nd, 3rd... refresh of the day wait `refresh_gap_h` (1, 2, 4 h); at most `refresh_per_day` (4)
+- No check for an active call: the router fails over during the ~1 min reboot, and "Hold" suppresses it
+- Off while `good_nr_pci` is empty. Real in phase `full`, or in any phase with `refresh_live: true`
+
 ## Safety rails
 - Rate limits: ≤ 1 mode change per 10 min (demotion during active failure may bypass, but ≤ 1 per 2 min);
   ≤ 8 automatic actions per day, then freeze in `LTE_SAFE` and notify.
