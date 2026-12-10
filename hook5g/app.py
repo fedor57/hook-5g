@@ -11,6 +11,7 @@ import threading
 from .access import Devices
 from .config import DATA, LOGS, load_env, load_settings
 from .modem import Modem
+from . import router as router_mod
 from .report import parse_work_hours
 from .util import EventLog
 from .web import Handler, Server
@@ -35,11 +36,16 @@ class App:
             if not pw:
                 log.warning("[%s] no password in .env (%s): read-only until it is set", mc["id"], mc["password_env"])
             self.modems[mc["id"]] = Modem(mc, settings, pw)
+        self.router = None
+        rc = router_mod.config(settings.get("router"))
+        if rc["enabled"]:
+            self.router = router_mod.Router(rc, DATA)
 
     def meta(self):
         return {"work_hours": self.settings["work_hours"], "hostnames": self.settings["server"]["hostnames"],
                 "modems": [{"id": m.id, "name": m.name, "side": m.cfg["side"], "azimuth": m.cfg["azimuth"],
-                            "model": m.drv.model} for m in self.modems.values()]}
+                            "model": m.drv.model} for m in self.modems.values()],
+                "router": {"name": self.router.cfg["name"]} if self.router else None}
 
 
 def migrate_legacy_data(first_id):
@@ -110,6 +116,8 @@ def main():
     for m in app.modems.values():
         m.event("strategy_start", phase=m.strategy.cfg["phase"], state=m.strategy.eng.s["state"])
         m.start()
+    if app.router:
+        app.router.start()
     for s in servers[1:]:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     log.info("serving on %s", " ".join("http://%s:%d" % b for b in binds))

@@ -45,6 +45,36 @@
     <p class="muted">Ping and loss are measured through each modem's own path; "via" under Loss is the router hop the probes actually left through.</p>
   </section>
 
+  <section id="tab-router" class="tab">
+    <div class="card">
+      <h3><span id="rt-name">Router</span> <span id="rt-pill" class="pill">…</span></h3>
+      <div id="rt-mode" class="kv"></div>
+      <div class="btns" id="rt-btns">
+        <button data-escape="15">Escape 15 min</button><button data-escape="60">1 h</button><button data-escape="240">4 h</button>
+        <button data-escape="720">12 h</button><button id="rt-restore" class="hidden">Restore now</button><button id="rt-check">Check now</button>
+      </div>
+      <p class="muted">Escape moves every device pinned to <span class="rt-ewan">EE</span> by a Policy Route onto the household's
+        failover (as if <span class="rt-ewan">EE</span>'s cable were unplugged), until the time is up or you restore.
+        Only the router's memory is changed, never its saved settings; a router reboot puts SRM's routes back, and while an escape
+        is on the daemon re-applies it within <span id="rt-poll">30</span> s.</p>
+    </div>
+    <h3>Policy routes</h3>
+    <div class="scroll"><table id="rt-pins"><thead><tr><th>Source</th><th>Goes via</th><th>Router table</th></tr></thead><tbody></tbody></table></div>
+    <h3>WANs</h3>
+    <div class="scroll"><table id="rt-wans"><thead><tr><th>WAN</th><th>Interface</th><th>Router address</th><th>Modem</th><th>Household</th></tr></thead><tbody></tbody></table></div>
+    <div class="card">
+      <h3>Key setup</h3>
+      <p class="muted">Installs the daemon's key on the router: run it in the Mac's terminal, e.g. after a router reset or SRM update
+        (enable SSH in SRM Control Panel → Services first). It asks for the password of <b id="rt-admin">your admin account</b>, then once
+        more for <code>sudo</code>; nothing is stored. The key can only read the routes and escape / restore, and only from the Mac.</p>
+      <div class="btns"><button id="rt-copy">Copy install command</button> <span id="rt-copied" class="muted"></span></div>
+      <pre id="rt-install"></pre>
+      <p class="muted">It checks the key at the end ("Key works"). <a href="#" id="rt-full-toggle">Show the commands it runs</a></p>
+      <pre id="rt-full" class="hidden scroll" style="white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:8em"></pre>
+    </div>
+    <div class="scroll"><table id="rt-events"><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
   <section id="tab-now" class="tab on">
     <div class="grid" id="now-cards"></div>
     <h3>Carrier aggregation</h3>

@@ -58,5 +58,29 @@
         "start_day": 1
       }
     }
-  ]
+  ],
+  "router": {
+    "enabled": false,
+    "name": "Router",
+    "host": "192.168.1.1",
+    "user": "root",
+    "admin_user": "admin",
+    "key": "~/.ssh/zte-router",
+    "allowed_from": "192.168.1.10",
+    "wans": [
+      {
+        "dev": "eth0",
+        "gateway": "192.168.254.1",
+        "name": "Main",
+        "modem": "m1"
+      },
+      {
+        "dev": "eth4",
+        "gateway": "192.168.0.1",
+        "name": "Second",
+        "modem": "m2"
+      }
+    ],
+    "escape_dev": "eth4"
+  }
 }

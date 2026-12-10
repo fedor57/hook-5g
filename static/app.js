@@ -464,10 +464,69 @@ function renderOverview(o) {
   }).join("");
 }
 
+// --- router ---
+const ROUTER = "router";   // MID of the router view; don't name a modem "router"
+function renderRouter(r) {
+  $("#rt-name").textContent = r.name;
+  const pill = $("#rt-pill"), st = r.state, esc_on = st.mode === "escape";
+  pill.className = "pill " + (r.ok === false ? "bad" : esc_on ? "ok" : "good");
+  pill.textContent = r.ok === false ? "unreachable" : r.ok == null ? "checking…" : esc_on ? "ESCAPE" : "normal";
+  const hs = $("#hdr-status"); hs.className = pill.className; hs.textContent = "router " + pill.textContent;
+  document.querySelectorAll(".rt-ewan").forEach(x => x.textContent = r.escape_wan);
+  const mine = st.tables.length;
+  $("#rt-mode").innerHTML = [
+    ["Mode", esc_on ? `<span class="warn">escape</span>: ${mine} pinned source${mine === 1 ? "" : "s"} moved off ${esc(r.escape_wan)} until ${hm(st.until)} (${Math.ceil(st.left / 60)} min left)` +
+      (st.by ? ` · by ${esc(st.by)}` : "") : `normal: Policy Routes as configured in SRM` + (st.since ? ` · since ${hm(st.since)}` : "")],
+    ["Household traffic", r.household ? `via ${esc(r.household)}` : "—"],
+    ["Checked", r.checked ? new Date(r.checked * 1000).toLocaleTimeString() + (r.ok === false ? ` · <span class="bad">${esc(r.error)}</span>` : "") : "—"],
+  ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
+  $("#rt-restore").classList.toggle("hidden", !esc_on);
+  document.querySelectorAll("#rt-btns button").forEach(b => b.disabled = r.ok === false && b.id !== "rt-check");
+  $("#rt-pins tbody").innerHTML = r.pins.map(p => `<tr><td>${esc(p.src)}</td>
+    <td class="${p.escaped ? "warn" : p.dev === "" ? "bad" : ""}">${p.escaped ? "escaped → household (" + esc(r.household) + ")" : esc(p.to)}</td>
+    <td class="muted">${esc(p.table)}</td></tr>`).join("") || `<tr><td colspan=3 class=muted>${r.ok ? "no Policy Routes for LAN devices" : "not read yet"}</td></tr>`;
+  $("#rt-wans tbody").innerHTML = r.wans.map(w => `<tr><td>${esc(w.name)}</td><td>${esc(w.dev)}</td>
+    <td class="${w.up ? "" : "bad"}">${w.up ? esc(w.addr) : "no address (link down)"}</td>
+    <td>${w.modem ? `<a href="#${esc(w.modem)}/now">${esc(w.gateway)}</a>` : esc(w.gateway)}</td><td>${w.household ? "✓" : ""}</td></tr>`).join("");
+  if (!(renderRouter.n++ % 6)) api("/api/router/events").then(ev => {
+    $("#rt-events tbody").innerHTML = ev.map(e => `<tr><td>${esc(new Date(e.ts).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}))}</td>
+      <td class="${/escape/.test(e.type) ? "warn" : /unreachable/.test(e.type) ? "bad" : ""}">${esc(e.type)}</td>
+      <td class="det">${esc(e.tables ? e.tables.join(", ") + (e.by ? " · " + e.by : "") + (e.reason ? " · " + e.reason : "") : e.error || "")}</td></tr>`).join("")
+      || `<tr><td colspan=3 class=muted>none yet</td></tr>`;
+  }).catch(() => {});
+}
+renderRouter.n = 0;
+async function loadInstall() {
+  const i = await api("/api/router/install").catch(e => ({error: e.message}));
+  $("#rt-install").textContent = i.command || i.error;
+  $("#rt-admin").textContent = i.admin_user || "your admin account";
+  $("#rt-full").textContent = i.full || "";
+  $("#rt-copy").disabled = !i.command;
+}
+$("#rt-full-toggle").onclick = e => { e.preventDefault(); $("#rt-full").classList.toggle("hidden"); };
+$("#rt-copy").onclick = async () => {
+  const t = $("#rt-install").textContent;
+  try { await navigator.clipboard.writeText(t); $("#rt-copied").textContent = "copied"; }
+  catch (e) {   // plain http on another device: select it for a manual copy
+    const r = document.createRange(); r.selectNodeContents($("#rt-install"));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("#rt-copied").textContent = "selected: press ⌘C";
+  }
+  setTimeout(() => $("#rt-copied").textContent = "", 4000);
+};
+document.querySelectorAll("[data-escape]").forEach(b => b.onclick = () => {
+  const min = Number(b.dataset.escape);
+  confirmDlg("Escape for " + (min >= 60 ? min / 60 + " h" : min + " min"), "Devices pinned to the escape WAN move to the household's failover now.",
+    "Their open connections drop once and reconnect.", () =>
+      api("/api/router/escape", {minutes: min}).then(r => { renderRouter.n = 0; renderRouter(r); }).catch(e => alert(e.message)));
+});
+$("#rt-restore").onclick = () => api("/api/router/restore", {}).then(r => { renderRouter.n = 0; renderRouter(r); }).catch(e => alert(e.message));
+$("#rt-check").onclick = () => api("/api/router/check", {}).then(r => { renderRouter.n = 0; renderRouter(r); }).catch(e => alert(e.message));
+
 // --- shell ---
 async function refresh() {
   try {
     if (MID === null) return renderOverview(await api("/api/overview"));
+    if (MID === ROUTER) return renderRouter(await api("/api/router"));
     NOW = await mapi("/now");
     renderNow(NOW); renderBanner(NOW); syncBandBoxes(NOW); renderTrial(NOW);
     if (TAB === "charts") await renderCharts();
@@ -486,10 +545,11 @@ function show(tab) {
   TAB = tab;
   refresh.n = 0;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "tab-" + (MID === null ? "overview" : tab)));
-  const h = "#" + (MID === null ? "overview" : MID + "/" + tab);
+  const view = MID === null ? "overview" : MID === ROUTER ? "router" : tab;
+  document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "tab-" + view));
+  const h = "#" + (MID === null || MID === ROUTER ? view : MID + "/" + tab);
   if (location.hash !== h) location.hash = h;   // a new history entry, so Back/Forward work
-  const name = MID !== null && (GMETA.modems.find(m => m.id === MID) || {}).name;
+  const name = MID === ROUTER ? GMETA.router.name : MID !== null && (GMETA.modems.find(m => m.id === MID) || {}).name;
   document.title = name ? `${name} · hook-5g` : "hook-5g";
   refresh();
 }
@@ -498,13 +558,15 @@ function parseHash() {
   const [a, b] = (location.hash || "#overview").slice(1).split("/");
   if (b) return [GMETA.modems.some(m => m.id === a) ? a : null, b];
   if (!a || a === "overview") return [null, TAB];
+  if (a === "router") return [GMETA.router ? ROUTER : null, TAB];
   return [GMETA.modems[0].id, a];
 }
 async function selectModem(id, tab) {
-  MID = GMETA.modems.some(m => m.id === id) ? id : null;
+  MID = GMETA.modems.some(m => m.id === id) || (id === ROUTER && GMETA.router) ? id : null;
   document.querySelectorAll("#modems button").forEach(b => b.classList.toggle("on", (b.dataset.m || null) === MID));
-  $("#tabs").classList.toggle("hidden", MID === null);
-  if (MID !== null) {
+  $("#tabs").classList.toggle("hidden", MID === null || MID === ROUTER);
+  if (MID === ROUTER) { $("#hdr-model").textContent = ""; $("#lnk-devices").classList.add("hidden"); $("#banner").className = "banner hidden"; loadInstall(); }
+  else if (MID !== null) {
     META = await mapi("/meta");
     $("#hdr-model").textContent = META.model;
     $("#rp-day").innerHTML = "";          // replay days and band boxes belong to the previous modem
@@ -526,7 +588,8 @@ document.querySelectorAll("#range button").forEach(b => b.onclick = () => {
 (async () => {
   GMETA = await api("/api/meta");
   $("#modems").innerHTML = `<button data-m="">Overview</button>` +
-    GMETA.modems.map(m => `<button data-m="${esc(m.id)}">${esc(m.name)}</button>`).join("");
+    GMETA.modems.map(m => `<button data-m="${esc(m.id)}">${esc(m.name)}</button>`).join("") +
+    (GMETA.router ? `<button data-m="${ROUTER}">${esc(GMETA.router.name)}</button>` : "");
   document.querySelectorAll("#modems button").forEach(b => b.onclick = () => selectModem(b.dataset.m || null));
   const [m, t] = parseHash();
   await selectModem(m, t);

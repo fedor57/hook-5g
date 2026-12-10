@@ -251,6 +251,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     "ts": now_iso()})
         if path == "/api/events":
             return self._send(200, app.event.read(int(q.get("n", ["200"])[0]))[::-1])
+        if path == "/api/router":
+            if not app.router:
+                return self._send(404, {"error": "no router configured"})
+            return self._send(200, app.router.status())
+        if path == "/api/router/install":
+            if not app.router:
+                return self._send(404, {"error": "no router configured"})
+            return self._send(200, app.router.install_info())
+        if path == "/api/router/events":
+            if not app.router:
+                return self._send(404, {"error": "no router configured"})
+            return self._send(200, app.router.event.read(int(q.get("n", ["50"])[0]))[::-1])
         if path == "/api/devices":
             if not self._is_local():
                 return self._send(403, {"error": "Mac only"})
@@ -301,6 +313,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             for m in app.modems.values():
                 m.strategy.quiet(minutes, self._who())
             return self._send(200, {"ok": True})
+        if path in ("/api/router/escape", "/api/router/restore", "/api/router/check"):
+            if not app.router:
+                return self._send(404, {"error": "no router configured"})
+            if path.endswith("/escape"):
+                return self._send(200, app.router.escape(float(body.get("minutes") or 60), self._who(),
+                                                         str(body.get("reason") or "")[:200]))
+            if path.endswith("/restore"):
+                return self._send(200, app.router.restore(self._who(), "restored by hand"))
+            app.router.refresh()
+            return self._send(200, app.router.status())
         if path.startswith("/api/devices/"):
             if not self._is_local():
                 return self._send(403, {"error": "Mac only"})

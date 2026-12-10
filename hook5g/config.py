@@ -28,6 +28,7 @@ DEFAULTS = {
     "speed_test": {"dl_url": "https://speed.cloudflare.com/__down?bytes=%d",
                    "ul_url": "https://speed.cloudflare.com/__up"},
     "modems": [],
+    "router": {},
 }
 MODEM_DEFAULTS = {"enabled": True, "name": "", "side": "", "azimuth": None, "model": "", "base_url": "",
                   "username": "admin", "password_env": "",
