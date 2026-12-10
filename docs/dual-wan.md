@@ -16,6 +16,10 @@ in the Overview would show whichever WAN the router happens to pick.
   port is pinned to one WAN, with an option to fall back to the other when it is down. This is what
   the measurements need. (Menu names are from SRM 1.3 and may differ slightly between versions.)
 
+> **Tested 2026-12-10 (SRM 1.3, RT6600ax):** a Policy Route is not released when Interface Check marks its WAN
+> "Failed". Pinned devices leave a WAN only when the WAN loses its address (cable link down, modem rebooting).
+> There is no per-rule failover option. See [router.md](router.md) for how the daemon moves them (Escape).
+
 ## Options for the daemon
 
 1. **Source-IP policy routes (recommended).** Give the Mac one extra address per modem

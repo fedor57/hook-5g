@@ -81,6 +81,13 @@
         "modem": "m2"
       }
     ],
-    "escape_dev": "eth4"
+    "escape_dev": "eth4",
+    "auto": {
+      "enabled": false,
+      "bad_s": 60,
+      "good_s": 300,
+      "max_h": 12,
+      "pause_min": 30
+    }
   }
 }

@@ -24,6 +24,20 @@ settings. A router reboot or a WAN reconnect rebuilds SRM's routes; while an esc
 `poll_s` (30 s) and escapes again, and when the time is up it restores. Escaped tables found while not escaping
 (a daemon that died mid-escape) are restored too.
 
+## Automatic escape (`router.auto`)
+
+The daemon watches the modem behind `escape_dev` (from `wans[].modem`, here m2) every 5 s. It counts as **dead** while
+it is unreachable, its data connection is down, or no ping is answered; as **healthy** when connected and pings come
+back. Dead for `bad_s` (60 s) → escape, marked `auto`, for at most `max_h` (12 h). Healthy for `good_s` (5 min) →
+restore. The 5 minutes keep pinned devices off a link that has just come back and may die again.
+
+- It runs alongside heal: on a stall, escape and the heal reboot both come after about 60 s. During the reboot the
+  WAN's routes vanish; the daemon remembers which tables belong to it (`known`) and escapes them again as soon as SRM
+  rebuilds them (checked every 10 s while escaped).
+- Restore by hand during an automatic escape pauses the automation for `pause_min` (30 min); "Pause automatic 1 h"
+  does the same on purpose. A manual escape is never ended by the automation, only by its timer or by hand.
+- Monitoring paused on the modem (you are in its web UI) counts as "unknown": nothing changes.
+
 ## Access
 
 The daemon logs in as `root` with its own key, `~/.ssh/zte-router`. On the router the key is limited by one line in

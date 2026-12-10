@@ -40,6 +40,12 @@ DEFAULTS = {
     "allowed_from": "",               # the Mac's address for the key's from= option (e.g. 192.168.57.16)
     "poll_s": 30,
     "max_escape_h": 24,
+    # automatic escape while the modem behind escape_dev is dead
+    "auto": {"enabled": False,
+             "bad_s": 60,             # escape after the modem is unreachable / disconnected / answers no ping this long
+             "good_s": 300,           # restore after it has been healthy this long
+             "max_h": 12,             # an automatic escape lasts at most this long (then re-checked)
+             "pause_min": 30},        # a manual Restore during an automatic escape pauses the automation this long
 }
 SYSTEM_TABLES = {"local", "main", "default"}
 TABLE_RE = re.compile(r"^[0-9a-z./-]+$")
@@ -47,11 +53,32 @@ TABLE_RE = re.compile(r"^[0-9a-z./-]+$")
 
 def config(user):
     c = dict(DEFAULTS, **(user or {}))
+    c["auto"] = dict(DEFAULTS["auto"], **((user or {}).get("auto") or {}))
     c["key"] = os.path.expanduser(c["key"])
     devs = {w["dev"] for w in c["wans"]}
     if c["escape_dev"] not in devs:
         raise ValueError("router.escape_dev %r is not one of router.wans" % c["escape_dev"])
+    c["auto_modem"] = next((w.get("modem", "") for w in c["wans"] if w["dev"] == c["escape_dev"]), "")
     return c
+
+
+def modem_health(m, now):
+    """(True | False | None, why) for the modem behind the escape WAN; None = cannot tell (paused, starting)."""
+    if m.is_paused():
+        return None, "monitoring paused"
+    with m.lock:
+        ok, row, age = m.modem_ok, dict(m.sample), now - m.sample_ts
+    if ok is None:
+        return None, "starting"
+    if not ok or age > 30:
+        return False, "modem unreachable"
+    if row.get("ppp_status") != "ppp_connected":
+        return False, "data connection down"
+    if (m.strategy.eng.sig or {}).get("stall_s", 0) > 0:
+        return False, "no ping answered"
+    if row.get("loss", "") == "":
+        return None, "no ping result yet"
+    return True, "healthy"
 
 
 def forced_command(c):
@@ -119,14 +146,18 @@ def parse_status(out, c):
 
 
 class Router:
-    def __init__(self, cfg, data_dir):
+    def __init__(self, cfg, data_dir, modems=None):
         self.cfg = cfg
+        self.modems = modems or {}
         self.dir = os.path.join(data_dir, "router")
         os.makedirs(self.dir, exist_ok=True)
         self.event = EventLog(os.path.join(self.dir, "events.jsonl"), "router")
         self.state_path = os.path.join(self.dir, "state.json")
         self.lock = threading.Lock()
-        self.state = {"mode": "normal", "until": 0, "tables": [], "by": "", "reason": "", "since": 0}
+        self.state = {"mode": "normal", "until": 0, "tables": [], "by": "", "reason": "", "since": 0,
+                      "known": [],           # tables seen pointing to escape_dev: escapable while its link is down
+                      "auto_paused_until": 0}
+        self.health = {"ok": None, "why": "", "bad_since": 0, "good_since": 0}
         try:
             with open(self.state_path) as f:
                 self.state.update(json.load(f))
@@ -158,11 +189,24 @@ class Router:
         try:
             rules, routes, addrs = parse_status(self._ssh("status"), self.cfg)
             self.last = {"ok": True, "error": "", "t": time.time(), "rules": rules, "routes": routes, "addrs": addrs}
+            self._learn()
         except Exception as e:
             if self.last.get("ok") is not False:
                 self.event("router_unreachable", error=str(e)[:300])
             self.last = dict(self.last, ok=False, error=str(e)[:300], t=time.time())
         return self.last
+
+    def _learn(self):
+        """Keep the list of tables pinned to escape_dev: while its link is down their route is gone,
+        and they must still be escaped then, before SRM puts the route back."""
+        pins = self.pins()
+        known = [t for t in self.state["known"] if any(p["table"] == t for p in pins)]       # rule still exists
+        known = [t for t in known if not any(p["table"] == t and p["dev"] and p["dev"] != self.cfg["escape_dev"]
+                                             for p in pins)]                                  # not moved to another WAN
+        known += [p["table"] for p in pins if p["dev"] == self.cfg["escape_dev"] and p["table"] not in known]
+        if known != self.state["known"]:
+            self.state["known"] = known
+            self._save()
 
     def pins(self):
         """Policy routes for LAN sources, with where each one goes right now."""
@@ -193,7 +237,7 @@ class Router:
             if not self.last["ok"]:
                 raise ValueError("router not reachable: %s" % self.last["error"])
             tables = [p["table"] for p in self.pins() if p["dev"] == c["escape_dev"]]
-            tables += [t for t in self.state["tables"] if t not in tables]
+            tables += [t for t in self.state["known"] + self.state["tables"] if t not in tables]
             if not tables:
                 raise ValueError("no policy routes point to %s" % self._wan_name(c["escape_dev"]))
             out = self._ssh("escape", *tables)
@@ -208,6 +252,9 @@ class Router:
 
     def restore(self, by, reason=""):
         with self.lock:
+            if self.state["mode"] == "escape" and self.state["by"] == "auto" and by not in ("auto", "timer", "daemon"):
+                # the user overrides the automation: leave it alone for a while
+                self.state["auto_paused_until"] = time.time() + self.cfg["auto"]["pause_min"] * 60
             tables = list(self.state["tables"])
             out = self._ssh("restore", *tables) if tables else ""
             self.state.update(mode="normal", until=0, tables=[], by=by, reason=reason, since=time.time())
@@ -221,13 +268,55 @@ class Router:
 
     # --- loop ---
     def loop(self):
+        next_poll = 0
         while True:
+            now = time.time()
+            if now >= next_poll:
+                try:
+                    self.tick()
+                except Exception as e:
+                    log.warning("[router] %s", e)
+                # while escaped, look more often: SRM may rebuild a table when the WAN reconnects
+                next_poll = time.time() + (10 if self.state["mode"] == "escape" else self.cfg["poll_s"])
             try:
-                self.tick()
+                self.auto_tick(time.time())
             except Exception as e:
-                log.warning("[router] %s", e)
-            self.wake.wait(self.cfg["poll_s"])
+                log.warning("[router] auto: %s", e)
+            self.wake.wait(5)
             self.wake.clear()
+
+    def auto_tick(self, now):
+        a, h, st = self.cfg["auto"], self.health, self.state
+        m = self.modems.get(self.cfg["auto_modem"])
+        if not m:
+            return
+        ok, why = modem_health(m, now)
+        h["ok"], h["why"] = ok, why
+        if ok is False:
+            h["bad_since"], h["good_since"] = h["bad_since"] or now, 0
+        elif ok is True:
+            h["good_since"], h["bad_since"] = h["good_since"] or now, 0
+        if not a["enabled"] or not self.last.get("ok"):
+            return
+        name = self._wan_name(self.cfg["escape_dev"])
+        if st["mode"] == "normal":
+            if now < st.get("auto_paused_until", 0) or not h["bad_since"] or now - h["bad_since"] < a["bad_s"]:
+                return
+            try:
+                self.escape(a["max_h"] * 60, "auto", "%s: %s for %d s" % (name, why, now - h["bad_since"]))
+            except (ValueError, RuntimeError) as e:
+                if now - h.get("failed_t", 0) > 600:
+                    self.event("router_auto_failed", error=str(e)[:300])
+                    h["failed_t"] = now
+        elif st["mode"] == "escape" and st["by"] == "auto":
+            if h["good_since"] and now - h["good_since"] >= a["good_s"]:
+                self.restore("auto", "%s healthy for %d min" % (name, (now - h["good_since"]) // 60))
+
+    def auto_pause(self, minutes, by):
+        with self.lock:
+            self.state["auto_paused_until"] = time.time() + minutes * 60 if minutes else 0
+            self._save()
+        self.event("router_auto_pause" if minutes else "router_auto_resume", minutes=minutes, by=by)
 
     def tick(self):
         with self.lock:
@@ -282,7 +371,13 @@ class Router:
                 "wans": wans, "household": self._wan_name(main.get("dev", "")) if main else "",
                 "escape_wan": self._wan_name(c["escape_dev"]), "pins": self.pins() if last["ok"] else [],
                 "state": dict(self.state, left=max(0, int(self.state["until"] - time.time())) if self.state["until"] else 0),
-                "max_escape_h": c["max_escape_h"], "ts": now_iso()}
+                "max_escape_h": c["max_escape_h"], "ts": now_iso(),
+                "auto": {"enabled": c["auto"]["enabled"], "modem": c["auto_modem"], "health": self.health["ok"],
+                         "why": self.health["why"], "bad_s": c["auto"]["bad_s"], "good_s": c["auto"]["good_s"],
+                         "bad_for": int(time.time() - self.health["bad_since"]) if self.health["bad_since"] else 0,
+                         "good_for": int(time.time() - self.health["good_since"]) if self.health["good_since"] else 0,
+                         "paused_until": self.state.get("auto_paused_until", 0)
+                         if self.state.get("auto_paused_until", 0) > time.time() else 0}}
 
 
 def _main(argv):

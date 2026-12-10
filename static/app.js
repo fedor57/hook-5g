@@ -477,10 +477,13 @@ function renderRouter(r) {
   $("#rt-mode").innerHTML = [
     ["Mode", esc_on ? `<span class="warn">escape</span>: ${mine} pinned source${mine === 1 ? "" : "s"} moved off ${esc(r.escape_wan)} until ${hm(st.until)} (${Math.ceil(st.left / 60)} min left)` +
       (st.by ? ` · by ${esc(st.by)}` : "") : `normal: Policy Routes as configured in SRM` + (st.since ? ` · since ${hm(st.since)}` : "")],
+    ["Automatic", autoText(r)],
     ["Household traffic", r.household ? `via ${esc(r.household)}` : "—"],
     ["Checked", r.checked ? new Date(r.checked * 1000).toLocaleTimeString() + (r.ok === false ? ` · <span class="bad">${esc(r.error)}</span>` : "") : "—"],
   ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
   $("#rt-restore").classList.toggle("hidden", !esc_on);
+  $("#rt-auto-pause").classList.toggle("hidden", !r.auto.enabled || !!r.auto.paused_until);
+  $("#rt-auto-resume").classList.toggle("hidden", !r.auto.enabled || !r.auto.paused_until);
   document.querySelectorAll("#rt-btns button").forEach(b => b.disabled = r.ok === false && b.id !== "rt-check");
   $("#rt-pins tbody").innerHTML = r.pins.map(p => `<tr><td>${esc(p.src)}</td>
     <td class="${p.escaped ? "warn" : p.dev === "" ? "bad" : ""}">${p.escaped ? "escaped → household (" + esc(r.household) + ")" : esc(p.to)}</td>
@@ -496,6 +499,19 @@ function renderRouter(r) {
   }).catch(() => {});
 }
 renderRouter.n = 0;
+function autoText(r) {
+  const a = r.auto, w = esc(r.escape_wan), st = r.state;
+  if (!a.enabled) return `off (<code>router.auto.enabled</code> in settings)`;
+  if (a.paused_until) return `<span class="warn">paused</span> until ${hm(a.paused_until)}`;
+  const health = a.health === true ? `<span class="good">${w} healthy</span>` : a.health === false ?
+    `<span class="bad">${w}: ${esc(a.why)}</span>` : `<span class="muted">${w}: ${esc(a.why || "unknown")}</span>`;
+  if (st.mode === "escape" && st.by === "auto")
+    return `escaped automatically · ${health}` + (a.health === true ? ` for ${Math.floor(a.good_for / 60)}/${a.good_s / 60} min, then restore` : "");
+  if (st.mode === "escape") return `on · ${health} · manual escape in place`;
+  return `on · ${health}` + (a.health === false ? ` for ${a.bad_for}/${a.bad_s} s, then escape` : "");
+}
+$("#rt-auto-pause").onclick = () => api("/api/router/auto", {pause_minutes: 60}).then(renderRouter).catch(e => alert(e.message));
+$("#rt-auto-resume").onclick = () => api("/api/router/auto", {pause_minutes: 0}).then(renderRouter).catch(e => alert(e.message));
 async function loadInstall() {
   const i = await api("/api/router/install").catch(e => ({error: e.message}));
   $("#rt-install").textContent = i.command || i.error;

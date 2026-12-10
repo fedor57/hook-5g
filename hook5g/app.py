@@ -39,7 +39,7 @@ class App:
         self.router = None
         rc = router_mod.config(settings.get("router"))
         if rc["enabled"]:
-            self.router = router_mod.Router(rc, DATA)
+            self.router = router_mod.Router(rc, DATA, self.modems)
 
     def meta(self):
         return {"work_hours": self.settings["work_hours"], "hostnames": self.settings["server"]["hostnames"],

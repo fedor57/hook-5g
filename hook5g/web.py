@@ -313,9 +313,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             for m in app.modems.values():
                 m.strategy.quiet(minutes, self._who())
             return self._send(200, {"ok": True})
-        if path in ("/api/router/escape", "/api/router/restore", "/api/router/check"):
+        if path in ("/api/router/escape", "/api/router/restore", "/api/router/check", "/api/router/auto"):
             if not app.router:
                 return self._send(404, {"error": "no router configured"})
+            if path.endswith("/auto"):
+                app.router.auto_pause(max(0, min(24 * 60, int(body.get("pause_minutes") or 0))), self._who())
+                return self._send(200, app.router.status())
             if path.endswith("/escape"):
                 return self._send(200, app.router.escape(float(body.get("minutes") or 60), self._who(),
                                                          str(body.get("reason") or "")[:200]))
