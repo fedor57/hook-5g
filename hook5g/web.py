@@ -247,6 +247,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, app.meta())
         if path == "/api/overview":
             return self._send(200, {"modems": [m.api_overview() for m in app.modems.values()],
+                                    "router": app.router.status() if app.router else None,
                                     "work_now": in_work(datetime.now(), app.work_hours),
                                     "ts": now_iso()})
         if path == "/api/events":

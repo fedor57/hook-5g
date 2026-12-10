@@ -461,7 +461,26 @@ function renderOverview(o) {
       </div>
       <div class="muted ov-sub">${last}</div>
     </div>`;
-  }).join("");
+  }).join("") + (o.router ? routerCard(o.router) : "");
+}
+function routerCard(r) {
+  const st = r.state, esc_on = st.mode === "escape";
+  const state = r.ok === false ? "bad" : esc_on ? "ok" : "good";
+  const label = r.ok === false ? "unreachable" : r.ok == null ? "checking…" : esc_on ? "ESCAPE" : "normal";
+  const byWan = {};
+  for (const p of r.pins) (byWan[p.escaped ? "escaped" : p.to] = byWan[p.escaped ? "escaped" : p.to] || []).push(p.src);
+  const pins = Object.entries(byWan).map(([to, srcs]) =>
+    `<div class="c"><div class="l">${to === "escaped" ? "Escaped → " + esc(r.household) : "Pinned to " + esc(to)}</div>
+      <div class="v ${to === "escaped" ? "ok" : ""}">${srcs.length}<small> source${srcs.length === 1 ? "" : "s"}</small></div>
+      <div class="s">${srcs.map(esc).join(" · ")}</div></div>`).join("");
+  return `<div class="ov-m">
+    <div class="ov-h"><h2>${esc(r.name)}</h2><span class="pill ${state}">${label}</span>
+      <a class="ov-link" href="#router">Details →</a></div>
+    <div class="muted ov-sub">Household via ${esc(r.household || "—")}${esc_on ? ` · escape until ${hm(st.until)}` + (st.by ? ` (${esc(st.by)})` : "") : ""}</div>
+    <div class="grid">${r.wans.map(w => `<div class="c"><div class="l">${esc(w.name)} WAN</div>
+      <div class="v ${w.up ? "good" : "bad"}">${w.up ? "up" : "down"}</div><div class="s">${w.up ? esc(w.addr) : "no address"}${w.household ? " · household" : ""}</div></div>`).join("")}${pins}</div>
+    <div class="muted ov-sub">Automatic: ${r.ok === false ? `<span class="bad">${esc(r.error)}</span>` : autoText(r)}</div>
+  </div>`;
 }
 
 // --- router ---
