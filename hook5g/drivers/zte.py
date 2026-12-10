@@ -166,6 +166,13 @@ class ZteGoform(Driver):
     def reboot(self):
         return self.set("REBOOT_DEVICE")
 
+    def data_off(self):
+        """Drop the mobile data connection; the modem stays up and reachable on its LAN."""
+        return self.set("DISCONNECT_NETWORK", notCallback="true")
+
+    def data_on(self):
+        return self.set("CONNECT_NETWORK", notCallback="true")
+
     # --- measurements on the modem itself ---
     def ping(self, host, timeout=12):
         """The UI's Network Tools page: DIAGLOG starts a busybox ping (4 packets, ~3-4 s) whose output

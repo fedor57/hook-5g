@@ -67,6 +67,21 @@ anchor is fine and there is no loss, so none of the rules above fire. A reboot m
 - No check for an active call: the router fails over during the ~1 min reboot, and "Hold" suppresses it
 - Off while `good_nr_pci` is empty. Real in phase `full`, or in any phase with `refresh_live: true`
 
+### Heal (radio up, no data)
+Sometimes the modem stays attached with good signal and reports "connected", but nothing comes back: no
+ping is answered and the download counter barely moves (seen on the MC888/EE: 11 min, ~27 MB up, ~70 KB down).
+Or the data connection drops and redials every few minutes. The router cannot see either from outside.
+- Stall: connected, no ping answered for `heal_stall_s` (180 s) and mean download below `heal_stall_rx_bps`
+  (2000 B/s) → reboot the modem (`strategy_heal`). The download guard keeps a broken ping tool from
+  rebooting a link that carries data. Needs pings (`ping.via`) to have answered at least once.
+- Drops: `heal_drops` (3) drops of the data connection within `heal_drops_window_s` (30 min), not counting
+  drops caused by our own writes → reboot
+- After the 1st, 2nd, 3rd... heal of the day wait `heal_gap_h` (0.5, 1, 2, 4 h); at most `heal_per_day` (4).
+  When blocked by these limits it logs `heal_limit` (at most once an hour) and notifies; nothing freezes.
+- Runs before every other rule and also when the strategy is frozen or on hold; not while an action runs or
+  monitoring is paused. Off while both `heal_stall_s` and `heal_drops` are 0. Real in phase `full`, or in any
+  phase with `heal_live: true`
+
 ## Safety rails
 - Rate limits: ≤ 1 mode change per 10 min (demotion during active failure may bypass, but ≤ 1 per 2 min);
   ≤ 8 automatic actions per day, then freeze in `LTE_SAFE` and notify.

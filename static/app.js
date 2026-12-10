@@ -237,10 +237,15 @@ async function renderStrategy() {
         flag(g.weak_nr_sinr != null && g.weak_nr_sinr < c.weak_nr_sinr, `${g.weak_nr_sinr ?? "—"} dB`) : " · good")],
     ["Refresh", `${s.refreshes_today} / ${c.refresh_per_day} today` + (s.next_refresh ? ` · next not before ${hm(s.next_refresh)}` : "") +
       (c.refresh_live || s.phase === "full" ? "" : " · dry run")],
+  ] : []).concat(c.heal_stall_s || c.heal_drops ? [
+    ["Heal", `${s.heals_today} / ${c.heal_per_day} today` + (s.next_heal ? ` · next not before ${hm(s.next_heal)}` : "") +
+      (g.stall_s ? ` · ${flag(true, `no data ${g.stall_s}/${c.heal_stall_s} s`)}` : "") +
+      (c.heal_drops ? ` · drops ${g.drops ?? 0}/${c.heal_drops} in ${Math.round(c.heal_drops_window_s / 60)} min` : "") +
+      (c.heal_live || s.phase === "full" ? "" : " · dry run")],
   ] : []).map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
   const ev = (await mapi("/events?n=1000")).filter(e => /^(would_|strategy_)/.test(e.type)).slice(0, 40);
   $("#sg-events tbody").innerHTML = ev.map(e => `<tr><td>${esc(new Date(e.ts).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}))}</td>
-    <td class="${/demote|reboot|refresh|freeze/.test(e.type) ? "bad" : /promote/.test(e.type) ? "good" : ""}">${esc(e.type)}</td><td class="det">${esc(e.reason || e.label || e.to || e.phase || "")}</td></tr>`).join("")
+    <td class="${/demote|reboot|refresh|heal|freeze/.test(e.type) ? "bad" : /promote/.test(e.type) ? "good" : ""}">${esc(e.type)}</td><td class="det">${esc(e.reason || e.label || e.to || e.phase || "")}</td></tr>`).join("")
     || `<tr><td colspan=3 class=muted>no decisions yet</td></tr>`;
   const days = $("#rp-day");
   if (!days.options.length) (await mapi("/strategy/days")).reverse().forEach(d => days.add(new Option(d, d)));

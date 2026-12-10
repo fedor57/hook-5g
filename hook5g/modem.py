@@ -610,6 +610,13 @@ class Actions:
         d = self.drv
         if name == "reboot":
             return {}
+        if name == "data_pause":
+            # failover test: mobile data off for a few minutes, the modem itself stays reachable
+            try:
+                minutes = float(p.get("minutes", 3))
+            except (TypeError, ValueError):
+                raise ValueError("minutes must be a number")
+            return {"minutes": max(1.0, min(10.0, minutes))}
         if name == "network_mode":
             if p.get("mode") not in d.NET_MODES:
                 raise ValueError("unknown mode")
@@ -635,6 +642,12 @@ class Actions:
         d, res = self.drv, []
         if name == "reboot":
             res.append(d.reboot())
+        elif name == "data_pause":
+            res.append(d.data_off())
+            try:
+                time.sleep(params["minutes"] * 60)
+            finally:
+                res.append(d.data_on())
         elif name == "network_mode":
             res.append(d.set_network_mode(params["mode"]))
         elif name == "band_mask":
@@ -1045,6 +1058,7 @@ class StrategyRunner:
         phase = self.cfg["phase"]
         return phase == "full" or (phase == "demote" and kind == "demote") or \
             (kind == "refresh" and self.cfg.get("refresh_live")) or \
+            (kind in ("heal", "heal_limit") and self.cfg.get("heal_live")) or \
             kind in ("freeze", "unfreeze", "adopt", "hold_end")
 
     def tick(self, row):
@@ -1080,8 +1094,8 @@ class StrategyRunner:
             m.event("would_" + kind, reason=d["reason"], state=d["state"], phase=self.cfg["phase"], signals=snap)
             self.eng.commit(d)   # dry-run: evolve as if done, so rate limits/backoff are realistic
             return
-        if kind in ("demote", "promote", "reboot", "refresh"):
-            name, params = ("reboot", {}) if kind in ("reboot", "refresh") else \
+        if kind in ("demote", "promote", "reboot", "refresh", "heal"):
+            name, params = ("reboot", {}) if kind in ("reboot", "refresh", "heal") else \
                 ("network_mode", {"mode": strategy.MODE_FOR["LTE_SAFE" if kind == "demote" else "AUTO"]})
             try:
                 m.actions.start(name, params, force=True, origin="strategy",
@@ -1093,7 +1107,8 @@ class StrategyRunner:
             m.event("strategy_" + kind, reason=d["reason"], state=d["state"], signals=snap)
             self._notify({"demote": "switched to 4G only", "promote": "switched back to 4G+5G",
                           "reboot": "rebooting the modem",
-                          "refresh": "rebooting the modem to leave a weak 5G cell"}[kind], d["reason"])
+                          "refresh": "rebooting the modem to leave a weak 5G cell",
+                          "heal": "rebooting the modem: no data passes"}[kind], d["reason"])
             if d.get("then_freeze"):
                 self._notify("strategy frozen", d["reason"])
         else:
@@ -1101,6 +1116,8 @@ class StrategyRunner:
             m.event("strategy_" + kind, reason=d["reason"], state=d["state"])
             if kind == "freeze":
                 self._notify("strategy frozen", d["reason"])
+            elif kind == "heal_limit":
+                self._notify("link dead, heal limit reached", d["reason"])
 
     # --- user controls ---
     def hold(self, hours=None, until=None):
@@ -1155,6 +1172,8 @@ class StrategyRunner:
             reboots = self.eng._count_today("reboots", t)
             refreshes = self.eng._count_today("refreshes", t)
             nxt_refresh = self.eng.next_refresh(t)
+            heals = self.eng._count_today("heals", t)
+            nxt_heal = self.eng.next_heal(t)
             prot = self.eng.protected(datetime.now())
         c = self.cfg
         return {"phase": c["phase"], "config_error": self.cfg_error, "config_file": os.path.basename(self.path),
@@ -1164,6 +1183,7 @@ class StrategyRunner:
                 "next_promote": nxt if nxt > t else None, "backoff_h": self.eng.backoff_s(t) / 3600,
                 "actions_today": acts, "max_actions": c["max_actions_day"], "reboots_today": reboots,
                 "refreshes_today": refreshes, "next_refresh": nxt_refresh if nxt_refresh > t else None,
+                "heals_today": heals, "next_heal": nxt_heal if nxt_heal > t else None,
                 "protected_now": prot, "signals": sig,
                 "config": {k: v for k, v in c.items() if not k.startswith("_") and k != "notify_ntfy_url"},
                 "notify": "ntfy" if c["notify_ntfy_url"] else "off"}

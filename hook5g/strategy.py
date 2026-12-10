@@ -51,6 +51,14 @@ DEFAULT_CONFIG = {
     "refresh_gap_h": [1, 2, 4],         # wait after the 1st, 2nd, 3rd... refresh of the day
     "refresh_per_day": 4,
     "refresh_live": False,              # refresh for real even when phase is not full
+    # heal: radio up but no data passes -> reboot; own limits, works even when frozen or on hold
+    "heal_stall_s": 0,                  # connected, no ping answered and almost no download for this long (0 = off)
+    "heal_stall_rx_bps": 2000,          # ... "almost no download": mean bytes/s received below this
+    "heal_drops": 0,                    # this many data-connection drops ... (0 = off)
+    "heal_drops_window_s": 1800,        # ... within this window
+    "heal_gap_h": [0.5, 1, 2, 4],       # wait after the 1st, 2nd, 3rd... heal of the day
+    "heal_per_day": 4,
+    "heal_live": False,                 # heal for real even when phase is not full
     # rails
     "mode_gap_s": 600,
     "mode_gap_failure_s": 120,
@@ -98,8 +106,8 @@ def load_config(path, example=None):
 def fresh_state():
     return {"state": None, "hold_until": 0, "hold_reason": "", "frozen": "", "frozen_day": "",
             "last_demote": 0, "backoff_i": 0, "probation_until": 0, "last_mode_change": 0,
-            "actions": [], "reboots": [], "promotes": [], "refreshes": [], "pending": None, "last": None,
-            "quiet_until": 0}
+            "actions": [], "reboots": [], "promotes": [], "refreshes": [], "heals": [], "heal_limited": 0,
+            "pending": None, "last": None, "quiet_until": 0}
 
 
 class Engine:
@@ -112,6 +120,9 @@ class Engine:
         self.prev_mode = None
         self.last_nr = ""
         self.last_nr_pci = ""
+        self.ping_measured = False    # pings are configured and have produced a result at least once
+        self.prev_connected = None
+        self.drops = deque()          # times the data connection dropped (not caused by our own writes)
         self.sig = {}
 
     # --- signals ---
@@ -122,7 +133,7 @@ class Engine:
         self.since.setdefault(name, t)
         return t - self.since[name]
 
-    def _signals(self, t, r):
+    def _signals(self, t, r, last_write=0):
         c = self.cfg
         if self.prev_t is not None and t - self.prev_t > GAP_S:
             self.win.clear()
@@ -136,7 +147,7 @@ class Engine:
             self.last_nr_pci = r["nr_pci"]
         anchor = "%s:%s" % (r["earfcn"], r["pci"]) if r.get("earfcn") else ""
         self.win.append((t, {"nr_on": nr_on, "loss": fnum(r.get("loss")), "ping": fnum(r.get("ping_avg")),
-                             "tx": fnum(r.get("tx_bps")), "connected": connected,
+                             "tx": fnum(r.get("tx_bps")), "rx": fnum(r.get("rx_bps")), "connected": connected,
                              "nr_sinr": fnum(r.get("nr_sinr")) if nr_on else None}))
         while self.win and t - self.win[0][0] > max(960, c["weak_nr_s"]):
             self.win.popleft()
@@ -156,6 +167,17 @@ class Engine:
         loss_30s = mean([x["loss"] for x in last(30)])
         weak_s = self._dur("weak_nr", nsa and connected and bool(c["good_nr_pci"]) and bool(self.last_nr_pci)
                            and self.last_nr_pci not in c["good_nr_pci"], t)
+        # heal signals: a stall (modem connected, nothing comes back) and repeated drops
+        loss = fnum(r.get("loss"))
+        if loss is not None:
+            self.ping_measured = True
+        stall_s = self._dur("stall", connected and self.ping_measured and (loss is None or loss >= 100), t)
+        rx_stall = mean([x["rx"] for x in last(stall_s)]) if stall_s else None
+        if self.prev_connected and not connected and t - last_write >= c["settle_s"]:
+            self.drops.append(t)
+        self.prev_connected = connected
+        while self.drops and t - self.drops[0] > c["heal_drops_window_s"]:
+            self.drops.popleft()
         nr_sinrs = sorted(x["nr_sinr"] for x in last(weak_s) if x["nr_sinr"] is not None) if weak_s else []
         self.sig = {
             "mode": r.get("mode", ""), "network_type": r.get("network_type", ""), "anchor": anchor,
@@ -175,6 +197,7 @@ class Engine:
             "connected": connected, "span_s": round(span),
             "nr_pci": self.last_nr_pci, "weak_nr_s": round(weak_s),
             "weak_nr_sinr": nr_sinrs[len(nr_sinrs) // 2] if nr_sinrs else None,
+            "stall_s": round(stall_s), "stall_rx_bps": rx_stall, "drops": len(self.drops),
         }
         return self.sig
 
@@ -200,6 +223,36 @@ class Engine:
         steps = self.cfg["refresh_gap_h"]
         return today[-1] + steps[min(len(today) - 1, len(steps) - 1)] * 3600
 
+    def next_heal(self, t):
+        today = [x for x in self.s.get("heals", []) if self._today(x) == self._today(t)]
+        if not today:
+            return 0
+        steps = self.cfg["heal_gap_h"]
+        return today[-1] + steps[min(len(today) - 1, len(steps) - 1)] * 3600
+
+    def _heal(self, t, ctx):
+        """Reboot when the radio is up but no data passes. Returns a decision or None."""
+        c, s, sig = self.cfg, self.s, self.sig
+        if ctx.get("blocked") or t - ctx.get("last_write", 0) < c["settle_s"]:
+            return None
+        why = ""
+        if c["heal_stall_s"] and sig["stall_s"] >= c["heal_stall_s"] and sig["stall_rx_bps"] is not None \
+                and sig["stall_rx_bps"] < c["heal_stall_rx_bps"]:
+            why = "connected but no data for %d s (no ping answered, %.0f B/s received)" % (
+                sig["stall_s"], sig["stall_rx_bps"])
+        elif c["heal_drops"] and sig["drops"] >= c["heal_drops"]:
+            why = "data connection dropped %d× in %d min" % (sig["drops"], c["heal_drops_window_s"] // 60)
+        if not why:
+            return None
+        if self._count_today("heals", t) >= c["heal_per_day"] or t < self.next_heal(t):
+            if t - s.get("heal_limited", 0) < 3600:
+                return None
+            nxt = self.next_heal(t)
+            lim = "%d heals today" % c["heal_per_day"] if self._count_today("heals", t) >= c["heal_per_day"] \
+                else "next heal not before %s" % datetime.fromtimestamp(nxt).strftime("%H:%M")
+            return self._decide("heal_limit", "%s; %s" % (why, lim), t)
+        return self._decide("heal", why, t)
+
     def next_promote(self, t):
         s = self.s
         return s["last_demote"] + self.backoff_s(t) if s["last_demote"] else 0
@@ -218,7 +271,7 @@ class Engine:
         """One sample. ctx: blocked (bool: action running / paused), last_write (ts of any modem write)."""
         ctx = ctx or {}
         c, s = self.cfg, self.s
-        sig = self._signals(t, r)
+        sig = self._signals(t, r, ctx.get("last_write", 0))
         out = []
         observed = mode_state(r.get("mode"))
         # day rollover: daily freeze ends
@@ -239,6 +292,12 @@ class Engine:
                 out.append(self._decide("adopt", "mode changed outside the strategy to %s" % r.get("mode"), t))
         if observed:
             self.prev_mode = observed
+        # heal comes first: a dead link is worth a reboot even when the strategy is frozen or on hold
+        h = self._heal(t, ctx)
+        if h:
+            out.append(h)
+            if h["kind"] == "heal":
+                return out
         if s["state"] == "HOLD":
             if t < s["hold_until"]:
                 return out
@@ -354,6 +413,11 @@ class Engine:
             s["reboots"] = [x for x in s["reboots"] if t - x < 2 * 86400] + [t]
         elif k == "refresh":
             s["refreshes"] = [x for x in s.get("refreshes", []) if t - x < 2 * 86400] + [t]
+        elif k == "heal":
+            s["heals"] = [x for x in s.get("heals", []) if t - x < 2 * 86400] + [t]
+            self.drops.clear()     # the reboot starts a fresh count
+        elif k == "heal_limit":
+            s["heal_limited"] = t
         elif k == "freeze":
             s["frozen"], s["frozen_day"] = d["reason"], self._today(t)
         s["last"] = {"t": t, "kind": k, "reason": d["reason"]}
@@ -395,7 +459,7 @@ def replay(path, cfg, write_times=(), detect=False):
             if detect and mode_state(r.get("mode")) and eng.s["state"] != "HOLD":
                 eng.s["state"] = eng.prev_mode = mode_state(r.get("mode"))
             lw = max([w for w in writes if w <= t] + [d["t"] for d in decisions
-                                                       if d["kind"] in ("demote", "promote", "reboot", "refresh")] + [0])
+                                                       if d["kind"] in ("demote", "promote", "reboot", "refresh", "heal")] + [0])
             for d in eng.step(t, r, {"last_write": lw}):
                 eng.commit(d)
                 decisions.append(d)
@@ -406,12 +470,12 @@ def replay(path, cfg, write_times=(), detect=False):
     return {"samples": n, "decisions": [_brief(d) for d in decisions],
             "time_pct": {k: round(100.0 * v / total, 1) for k, v in time_in.items()},
             "counts": {k: sum(1 for d in decisions if d["kind"] == k)
-                       for k in ("demote", "promote", "reboot", "refresh", "adopt", "freeze")}}
+                       for k in ("demote", "promote", "reboot", "refresh", "heal", "heal_limit", "adopt", "freeze")}}
 
 
 def _brief(d):
     keep = ("mode", "network_type", "anchor", "last_nr", "nr_flaps_60s", "bad_nr_s", "anchor_bad_s",
             "anchor_good_s", "loss_30s", "loss_5m", "p95_5m", "no_service_s", "ul_mbps", "busy",
-            "nr_pci", "weak_nr_s", "weak_nr_sinr")
+            "nr_pci", "weak_nr_s", "weak_nr_sinr", "stall_s", "stall_rx_bps", "drops")
     return {"ts": datetime.fromtimestamp(d["t"]).astimezone().isoformat(timespec="seconds"), "kind": d["kind"],
             "reason": d["reason"], "state_before": d["state"], "signals": {k: d["signals"].get(k) for k in keep}}
